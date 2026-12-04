@@ -1,3 +1,4 @@
+import { ORDER_STATUS_META } from '@quickbite/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -57,7 +58,9 @@ export default function OrderConfirmationScreen() {
           <View style={styles.tokenTopRow}>
             <Text style={styles.tokenLabel}>DIGITAL PICKUP TOKEN</Text>
             <View style={styles.statusBadge}>
-              <Text style={styles.statusBadgeText}>{order.status}</Text>
+              <Text style={styles.statusBadgeText}>
+                {ORDER_STATUS_META[order.status].label}
+              </Text>
             </View>
           </View>
 
@@ -71,6 +74,20 @@ export default function OrderConfirmationScreen() {
               </Text>
             </View>
           </View>
+
+          <Pressable
+            onPress={() =>
+              router.push({
+                pathname: '/order-tracking',
+                params: { orderId: order.id },
+              })
+            }
+            style={({ pressed }) => [styles.trackBtn, pressed && styles.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Track order progress">
+            <Text style={styles.trackBtnText}>Track Order Progress</Text>
+            <AppIcon name="chevronRight" size={16} color="#FAF9F4" />
+          </Pressable>
         </View>
 
         {/* Order Metadata & Payment Info */}
@@ -266,6 +283,21 @@ const styles = StyleSheet.create({
   prepPillText: {
     color: ColorTokens.brand.primary,
     fontSize: 12.5,
+    fontWeight: '700',
+  },
+  trackBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: ColorTokens.brand.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: Radii.pill,
+    marginTop: 4,
+  },
+  trackBtnText: {
+    color: '#FAF9F4',
+    fontSize: 13,
     fontWeight: '700',
   },
   detailsCard: {

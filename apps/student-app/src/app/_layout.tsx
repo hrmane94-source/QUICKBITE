@@ -32,6 +32,7 @@ export default function RootLayout() {
           <Stack.Screen name="cart" />
           <Stack.Screen name="checkout" />
           <Stack.Screen name="order-confirmation" />
+          <Stack.Screen name="order-tracking" />
         </Stack>
       </ThemeProvider>
     </CartProvider>

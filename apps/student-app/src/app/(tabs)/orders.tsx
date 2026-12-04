@@ -1,3 +1,4 @@
+import { ORDER_STATUS_META } from '@quickbite/shared';
 import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -52,21 +53,32 @@ export default function OrdersScreen() {
                 key={order.id}
                 onPress={() =>
                   router.push({
-                    pathname: '/order-confirmation',
+                    pathname: '/order-tracking',
                     params: { orderId: order.id },
                   })
                 }
                 style={({ pressed }) => [styles.orderCard, pressed && styles.pressed]}
                 accessibilityRole="button"
-                accessibilityLabel={`Order ${order.id}, pickup token ${order.pickupToken}`}>
+                accessibilityLabel={`Track order ${order.id}, pickup token ${order.pickupToken}`}>
                 <View style={styles.orderTopRow}>
                   <View style={styles.tokenBadge}>
                     <Text style={styles.tokenBadgeLabel}>TOKEN</Text>
                     <Text style={styles.tokenBadgeValue}>{order.pickupToken}</Text>
                   </View>
 
-                  <View style={styles.statusPill}>
-                    <Text style={styles.statusPillText}>{order.status}</Text>
+                  <View
+                    style={[
+                      styles.statusPill,
+                      order.status === 'READY_FOR_PICKUP' && styles.statusPillReady,
+                    ]}>
+                    <Text
+                      style={[
+                        styles.statusPillText,
+                        order.status === 'READY_FOR_PICKUP' &&
+                          styles.statusPillTextReady,
+                      ]}>
+                      {ORDER_STATUS_META[order.status].label}
+                    </Text>
                   </View>
                 </View>
 
@@ -93,8 +105,12 @@ export default function OrdersScreen() {
                     <Text style={styles.orderAmount}>
                       {formatRupeesFromPaise(order.totalPaise)}
                     </Text>
-                    <AppIcon name="chevronRight" size={18} color={ColorTokens.brand.primary} />
                   </View>
+                </View>
+
+                <View style={styles.trackLinkRow}>
+                  <Text style={styles.trackLinkText}>Track order</Text>
+                  <AppIcon name="chevronRight" size={18} color={ColorTokens.brand.primary} />
                 </View>
               </Pressable>
             ))}
@@ -225,11 +241,17 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: Radii.pill,
   },
+  statusPillReady: {
+    backgroundColor: ColorTokens.brand.accent,
+  },
   statusPillText: {
     color: ColorTokens.brand.accent,
     fontSize: 11,
     fontWeight: '800',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
+  },
+  statusPillTextReady: {
+    color: ColorTokens.brand.primary,
   },
   orderMiddle: {
     gap: 3,
@@ -273,6 +295,18 @@ const styles = StyleSheet.create({
     color: ColorTokens.brand.primary,
     fontSize: 17,
     fontWeight: '800',
+  },
+  trackLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
+    paddingTop: 2,
+  },
+  trackLinkText: {
+    color: ColorTokens.brand.primary,
+    fontSize: 13.5,
+    fontWeight: '700',
   },
   placeholderCard: {
     backgroundColor: ColorTokens.surface.cardLight,

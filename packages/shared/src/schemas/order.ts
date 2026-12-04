@@ -9,36 +9,36 @@ import { uuidSchema, isoTimestampSchema, orderStatusSchema } from './common';
 // during payment workflow implementation (Milestone 11/12).
 // =============================================================================
 
-export const orderItemSchema = z
-  .object({
-    itemId: uuidSchema,
-    name: z
-      .string()
-      .min(1, 'Item name snapshot is required'),
-    quantity: z
-      .number()
-      .int('Quantity must be an integer')
-      .positive('Quantity must be at least 1'),
-    unitPricePaise: z
-      .number()
-      .int('Unit price snapshot must be an integer in paise')
-      .nonnegative('Unit price cannot be negative'),
-    totalPricePaise: z
-      .number()
-      .int('Total price must be an integer in paise')
-      .nonnegative('Total price cannot be negative'),
-    customization: z
-      .string()
-      .max(200, 'Customization note cannot exceed 200 characters')
-      .optional(),
-  })
-  .refine(
-    (item) => item.totalPricePaise === item.quantity * item.unitPricePaise,
-    {
-      message: 'totalPricePaise must equal quantity multiplied by unitPricePaise',
-      path: ['totalPricePaise'],
-    }
-  );
+const baseOrderItemSchema = z.object({
+  itemId: uuidSchema,
+  name: z
+    .string()
+    .min(1, 'Item name snapshot is required'),
+  quantity: z
+    .number()
+    .int('Quantity must be an integer')
+    .positive('Quantity must be at least 1'),
+  unitPricePaise: z
+    .number()
+    .int('Unit price snapshot must be an integer in paise')
+    .nonnegative('Unit price cannot be negative'),
+  totalPricePaise: z
+    .number()
+    .int('Total price must be an integer in paise')
+    .nonnegative('Total price cannot be negative'),
+  customization: z
+    .string()
+    .max(200, 'Customization note cannot exceed 200 characters')
+    .optional(),
+});
+
+export const orderItemSchema = baseOrderItemSchema.refine(
+  (item) => item.totalPricePaise === item.quantity * item.unitPricePaise,
+  {
+    message: 'totalPricePaise must equal quantity multiplied by unitPricePaise',
+    path: ['totalPricePaise'],
+  }
+);
 
 // =============================================================================
 // Order Schema
@@ -78,7 +78,7 @@ export const orderSchema = z
     }
   );
 
-export const createOrderItemInputSchema = orderItemSchema.omit({
+export const createOrderItemInputSchema = baseOrderItemSchema.omit({
   totalPricePaise: true,
 });
 

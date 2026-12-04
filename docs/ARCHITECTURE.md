@@ -87,7 +87,7 @@ QUICKBITE/
 ├── .editorconfig             # Universal cross-editor formatting specifications
 ├── apps/
 │   ├── student-app/          # [ACTIVE — Native Dev Build & Expo Go] Mobile client (React Native 0.88.1 + Expo SDK 58)
-│   └── business-dashboard/   # [PLANNED] Web SPA for canteen operators (React + TypeScript)
+│   └── business-dashboard/   # [ACTIVE — Prototype] Web SPA for canteen operators (React 19.3 + TypeScript + Vite)
 ├── packages/
 │   └── shared/               # [IMPLEMENTED] @quickbite/shared (Zod 4 schemas, enums, & inferred types)
 ├── supabase/
@@ -103,7 +103,7 @@ QUICKBITE/
 | Workspace / Directory | Target Technology | Scope & Responsibilities | Dependencies & Architectural Boundaries |
 | :--- | :--- | :--- | :--- |
 | **`apps/student-app`** | React Native 0.88.1, Expo SDK 58, TypeScript | [ACTIVE — Native Dev Build & Expo Go] Student consumer app: OTP authentication, OCR ID scanning, menu discovery, cart, UPI payments, live digital token tracking. Verified via native development build (Expo CNG) on Android Studio emulator and via Expo Go on physical device. Full QuickBite application UI is planned for upcoming milestones. | Consumes `@quickbite/shared`. Never imports dashboard code. Retains Expo's dedicated `tsconfig.json`. |
-| **`apps/business-dashboard`** | React, TypeScript (Vite) | [PLANNED] Kitchen & admin portal: Live Kitchen Display System (KDS), menu availability toggling, sales analytics. | Consumes `@quickbite/shared`. Never imports mobile app code. |
+| **`apps/business-dashboard`** | React 19.3, TypeScript, Vite | [ACTIVE — Prototype] Kitchen & admin portal: Order overview metrics, status filters (`All`, `New`, `Preparing`, `Ready`, `Completed`), and single-step lifecycle actions (`CONFIRMED → ACCEPTED → PREPARING → READY_FOR_PICKUP → COMPLETED`) using independent local sample orders. | Consumes `@quickbite/shared`. Never imports mobile app code. |
 | **`packages/shared`** | TypeScript + Zod 4 | [IMPLEMENTED] Domain interfaces, order status enums, Zod validation schemas, business constants, currency formatters. | Zero UI or framework dependencies. Extends `tsconfig.base.json`. Consumed directly via npm workspace linking. |
 | **`supabase/`** | PostgreSQL 15+, Deno | [PLANNED] Cloud backend: SQL DDL migrations, Row Level Security (RLS) rules, seed fixtures, and Deno Edge Functions. | Decoupled from the Node.js workspace hierarchy; managed via Supabase CLI and SQL tooling. |
 
@@ -263,7 +263,8 @@ apps/student-app/
 │   │   ├── canteen/[id].tsx        # Canteen Menu (header, availability, search, scrollable categories, add/steppers)
 │   │   ├── cart.tsx                # Cart / Your order (integer-paise breakdown, steppers, empty state)
 │   │   ├── checkout.tsx            # Dedicated Checkout (pickup info, summary, Pay at Counter / UPI Prototype, Place Order)
-│   │   └── order-confirmation.tsx  # Order Confirmation (prominent pickup token, order snapshot, View My Orders / Home)
+│   │   ├── order-confirmation.tsx  # Order Confirmation (prominent pickup token, order snapshot, View My Orders / Home)
+│   │   └── order-tracking.tsx      # Order Tracking (vertical status timeline, prominent ready token, prototype simulation)
 │   ├── components/
 │   │   ├── app-icon.tsx            # Expo Symbols Material/SF icon wrapper
 │   │   ├── app-tabs.tsx            # Deep Teal bottom tab bar (Expo SDK 58 emitter + navigateToTab)
@@ -286,7 +287,9 @@ apps/student-app/
 - **Tab Bar** (`src/components/app-tabs.tsx`): Custom Deep Teal (`#073B3A`) tab bar with Fresh Mint (`#B9F5D0`) active pill for `Home`, `Orders`, and `Profile`, wired to Expo SDK 58's `emitter.emit` and `navigateToTab(route.key)`.
 - **Cart & Order State** (`src/state/cart-context.tsx`): Lightweight React Context + `useReducer` managing `selectedCampusId`, `cartCanteenId`, `quantities`, `orders`, and `orderSequence`. All monetary calculations (`lineTotalPaise`, `subtotalPaise`, `chargesPaise`, `totalPaise`) use integer paise (`₹50 = 5000` paise) with zero floating-point arithmetic.
 - **Order Snapshot & Pickup Token:** `placeOrder(paymentMethod)` creates an immutable `PlacedOrder` snapshot (canteen details, item snapshots, integer-paise totals, `CONFIRMED` status, timestamp, unique ID `QB-YYMMDD-...`, and readable pickup token e.g. `C-101`), prepends it to session `orders`, and clears the cart atomically.
-- **Prototype Boundary:** Payment selection (`Pay at Counter` / `UPI (Prototype)`) and session order storage are strictly frontend-only; no Supabase persistence, real UPI gateway, or live status progression is connected yet.
+- **Shared Order Lifecycle Contract (`@quickbite/shared/src/order-lifecycle.ts`):** Defines `PROTOTYPE_ORDER_STATUSES` (`CONFIRMED → ACCEPTED → PREPARING → READY_FOR_PICKUP → COMPLETED`), `ORDER_STATUS_META`, `ORDER_NEXT_STATUS`, `ORDER_NEXT_ACTION_LABEL`, `canTransitionOrderStatus`, `advanceOrderStatus` (rejecting skipped stages, backward moves, and updates after `COMPLETED`), and `formatPaiseToInr`.
+- **Business Dashboard (`apps/business-dashboard`):** Vite + React + TypeScript web SPA using QuickBite brand tokens (`#073B3A`, `#B9F5D0`, `#FAF9F4`, `#202726`), `useDashboardOrders` reducer state, overview metric cards, status filter tabs, search, and step-by-step kitchen order progression.
+- **Cross-App Limitation:** Both `apps/student-app` and `apps/business-dashboard` maintain independent local sample state in prototype mode. Status changes in the Business Dashboard do not sync to the Student App until Supabase and Realtime channels are integrated.
 
 #### Key Dependencies (`apps/student-app`)
 | Package | Version | Purpose |

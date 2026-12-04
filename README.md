@@ -102,7 +102,7 @@ QUICKBITE/
 │   └── workflows/            # Monorepo CI/CD pipelines (lint, test, build validation)
 ├── apps/
 │   ├── student-app/          # [ACTIVE — Native Dev Build & Expo Go] React Native 0.88.1 / Expo SDK 58 mobile app
-│   └── business-dashboard/   # [PLANNED] React + TypeScript web portal for canteen operators
+│   └── business-dashboard/   # [ACTIVE — Prototype] React + TypeScript (Vite) canteen order management portal
 ├── packages/
 │   └── shared/               # [IMPLEMENTED] @quickbite/shared (Zod 4 schemas & inferred types)
 ├── supabase/
@@ -119,7 +119,7 @@ QUICKBITE/
 
 ### Workspace Directory Roles
 * **`apps/student-app` (Active — Native Dev Build & Expo Go):** Consumer mobile app built with React Native 0.88.1 and Expo SDK 58 (TypeScript). Integrates with `@quickbite/shared` via npm workspaces. Verified via Expo Go on a physical Android device (early preview) and via native Android development build (Expo Continuous Native Generation) compiled with Android SDK 37, JDK 17, CMake 3.31.6, and Ninja 1.12.1, successfully installed and launched on the Android Studio emulator. Full QuickBite screens to be implemented in subsequent milestones. Consumes `@quickbite/shared`.
-* **`apps/business-dashboard` (Planned):** Canteen operator and kitchen display portal built with React and TypeScript. Consumes `@quickbite/shared`.
+* **`apps/business-dashboard` (Active — Prototype):** Canteen operator order management portal built with React 19.3, TypeScript, and Vite (`@quickbite/business-dashboard`). Displays overview metrics, incoming sample orders, status filters (`All`, `New`, `Preparing`, `Ready`, `Completed`), and lifecycle progression (`CONFIRMED → ACCEPTED → PREPARING → READY_FOR_PICKUP → COMPLETED`) consuming `@quickbite/shared`. Uses independent local sample state (not synced with the student app yet).
 * **`packages/shared` (Implemented):** Framework-agnostic TypeScript package (`@quickbite/shared`) extending `tsconfig.base.json`, housing domain schemas (Common, College, Canteen, Student, MenuItem, Order, Token, Payment) and inferred TypeScript types using Zod 4.
 * **`supabase/` (Planned):** Cloud-native backend maintaining PostgreSQL DDL migrations, Row Level Security (RLS) policies, and Deno Edge Functions, decoupled from frontend Node packaging.
 
@@ -166,7 +166,7 @@ Root-level npm scripts allow orchestrating common tasks across workspaces using 
 >   - *Native Development Build:* Full native compilation (`com.quickbite.student`) verified on the **Android Studio emulator**.
 >   - *Constraints:* No physical-device native installation claimed; no production APK/AAB readiness claimed (release signing, minification, and Google Play Store publishing are deferred to production hardening).
 > * **Application Identity:** Official identity configured in `apps/student-app/app.json`: `name: QuickBite`, `slug: quickbite-student`, `scheme: quickbite`, `orientation: portrait`, `userInterfaceStyle: light`, Android `package: com.quickbite.student` (provisional — uniqueness must be verified on Google Play Console before production publishing).
-> * **Current UI Prototype (Sample Mode):** Implemented the end-to-end **Home → Canteen Menu → Cart → Checkout → Order Confirmation → Orders** student ordering preview flow in `apps/student-app` using QuickBite's Premium Hybrid palette (`#073B3A`, `#B9F5D0`, `#FAF9F4`, `#202726`), bundled local food/canteen photography (`expo-image`), horizontally scrollable menu categories (`All`, `Snacks`, `Breakfast`, `Meals`, `Beverages`, `Desserts`), in-menu search, item availability badges, reducer-based in-memory cart & session order state (`CartProvider`) using integer paise calculations, simulated payment selection (`Pay at Counter` / `UPI (Prototype)`), digital pickup token generation (`C-101`), and `CONFIRMED` initial order status. Verified on the Android Studio emulator (`emulator-5554`). Supabase, authentication, real UPI payments, and persistent backend order storage remain **PLANNED** and are not connected.
+> * **Current UI Prototype (Sample Mode):** Implemented the student ordering & tracking flow (`Home → Canteen Menu → Cart → Checkout → Order Confirmation → Order Tracking → Orders`) in `apps/student-app` and the canteen order management portal in `apps/business-dashboard`, both sharing `@quickbite/shared`'s order lifecycle contract (`CONFIRMED → ACCEPTED → PREPARING → READY_FOR_PICKUP → COMPLETED`), integer-paise arithmetic, and transition validation. Verified Student App on Android Studio emulator (`emulator-5554`) and Business Dashboard in Chromium (`http://localhost:5173`). Both apps run on separate local sample state without cross-app synchronization. Supabase, authentication, and real UPI payments remain **PLANNED**.
 > * **Next Milestone:** Milestone 09 — Database Modeling & Supabase Migrations.
 
 ---

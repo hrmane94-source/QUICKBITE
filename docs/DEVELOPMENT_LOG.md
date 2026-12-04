@@ -216,6 +216,20 @@
   - **Limitations:** Session-only in-memory order storage (resets on app restart); simulated payment selection (no UPI gateway); static `CONFIRMED` status (no real-time progression).
   - **Validation:** `npx tsc --noEmit` passed (0 errors); Android Studio emulator (`emulator-5554`) verified full `Home → Menu → Cart → Checkout (UPI Prototype) → Double-tap Place Order guard → Order Confirmation (C-101) → Orders tab → Home (cart cleared) → Orders (persisted) → Profile` with 0 `ReactNativeJS` errors in `logcat`.
 
+### Student App & Business Dashboard Task 4: Order Tracking & Canteen Order Management
+* **Date:** 2026-12-04
+* **Summary:**
+  - **Shared Lifecycle Contract (`packages/shared/src/order-lifecycle.ts`):** Added `PROTOTYPE_ORDER_STATUSES` (`CONFIRMED → ACCEPTED → PREPARING → READY_FOR_PICKUP → COMPLETED`), `ORDER_STATUS_META` labels/descriptions, `ORDER_NEXT_STATUS`, `ORDER_NEXT_ACTION_LABEL`, `canTransitionOrderStatus`, `advanceOrderStatus`, and `formatPaiseToInr`. Also refactored `orderItemSchema` in `packages/shared/src/schemas/order.ts` to derive `createOrderItemInputSchema` from `baseOrderItemSchema` before `.refine()` to resolve a Zod 4 runtime `.omit()` error when `@quickbite/shared` is evaluated in Metro/Vite.
+  - **Student App Order Tracking (`src/app/order-tracking.tsx`, `src/app/(tabs)/orders.tsx`, `src/state/cart-context.tsx`):** Implemented `OrderTrackingScreen` with a vertical 5-stage progress timeline, prominent pickup token highlighting for `READY_FOR_PICKUP`, collection summary for `COMPLETED`, and controlled manual `PROTOTYPE SIMULATION` controls (never auto-completing; enforcing single-step transitions). Updated Orders tab cards to display `ORDER_STATUS_META` labels and navigate to `/order-tracking`.
+  - **Business Dashboard (`apps/business-dashboard/`):** Scaffolded Vite + React + TypeScript order management portal with QuickBite Premium Hybrid styling, sidebar, 5 derived overview stat cards, filter tabs (`All`, `New`, `Preparing`, `Ready`, `Completed`), token/ID search, and single-step lifecycle actions (`Accept Order` → `Start Preparing` → `Mark Ready for Pickup` → `Mark Completed`) using `advanceOrderStatus`.
+  - **Cross-App Limitation:** Student App and Business Dashboard use separate local sample state; cross-app synchronization awaits backend integration.
+  - **Validation:**
+    - `npx tsc --noEmit`: Passed (0 errors) in both `apps/student-app` and `apps/business-dashboard`.
+    - `npm run build` (`apps/business-dashboard`): Passed (`vite build` succeeded in 786ms).
+    - Node.js lifecycle assertion script: All 13 valid/invalid transition and integer-paise assertions passed.
+    - Android Studio Emulator (`emulator-5554`): Verified order creation, `Orders` tab card, `OrderTrackingScreen` progression (`CONFIRMED → ACCEPTED → PREPARING → READY_FOR_PICKUP → COMPLETED`), disabled post-completion transitions, hardware back navigation, and 0 `ReactNativeJS` errors in `logcat`.
+    - Browser QA (`http://localhost:5173`): Verified 0 console errors, desktop (`1280×800`) and mobile (`390×844`) responsive layout, overview counts, filter tabs, and advancing token `C-105` through all stages to `Completed`.
+
 ---
 
 ## 3. Work In Progress & Next Steps

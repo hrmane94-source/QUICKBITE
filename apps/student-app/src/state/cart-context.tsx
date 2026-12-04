@@ -1,4 +1,9 @@
-import type { PaymentMethod } from '@quickbite/shared';
+import {
+  advanceOrderStatus,
+  canTransitionOrderStatus,
+  type PaymentMethod,
+  type PrototypeOrderStatus,
+} from '@quickbite/shared';
 import React, { createContext, useCallback, useContext, useMemo, useReducer } from 'react';
 import { Alert, Platform } from 'react-native';
 
@@ -12,6 +17,8 @@ import {
   type SampleMenuItem,
 } from '@/data/sample-catalog';
 
+export type { PrototypeOrderStatus };
+
 export interface CartLineItem {
   item: SampleMenuItem;
   quantity: number;
@@ -19,12 +26,6 @@ export interface CartLineItem {
 }
 
 export type SamplePaymentMethod = 'PAY_AT_COUNTER' | 'UPI_PROTOTYPE';
-
-/**
- * Initial prototype order status.
- * Future lifecycle: CONFIRMED -> ACCEPTED -> PREPARING -> READY_FOR_PICKUP -> COMPLETED
- */
-export type PrototypeOrderStatus = 'CONFIRMED';
 
 export interface PlacedOrderItemSnapshot {
   readonly menuItemId: string;
@@ -55,6 +56,7 @@ export interface PlacedOrder {
   readonly status: PrototypeOrderStatus;
   readonly createdAtIso: string;
   readonly createdAtLabel: string;
+  readonly statusUpdatedAtLabel: string;
 }
 
 interface CartState {
@@ -73,7 +75,13 @@ type CartAction =
   | { type: 'DECREMENT_ITEM'; itemId: string }
   | { type: 'REMOVE_ITEM'; itemId: string }
   | { type: 'CLEAR_CART' }
-  | { type: 'PLACE_ORDER'; order: PlacedOrder };
+  | { type: 'PLACE_ORDER'; order: PlacedOrder }
+  | {
+      type: 'UPDATE_ORDER_STATUS';
+      orderId: string;
+      nextStatus: PrototypeOrderStatus;
+      updatedAtLabel: string;
+    };
 
 const initialState: CartState = {
   selectedCampusId: SAMPLE_CAMPUSES[0].id,
@@ -171,6 +179,22 @@ function cartReducer(state: CartState, action: CartAction): CartState {
         orderSequence: state.orderSequence + 1,
       };
 
+    case 'UPDATE_ORDER_STATUS':
+      return {
+        ...state,
+        orders: state.orders.map((order) => {
+          if (order.id !== action.orderId) return order;
+          if (!canTransitionOrderStatus(order.status, action.nextStatus)) {
+            return order;
+          }
+          return {
+            ...order,
+            status: action.nextStatus,
+            statusUpdatedAtLabel: action.updatedAtLabel,
+          };
+        }),
+      };
+
     default:
       return state;
   }
@@ -213,6 +237,10 @@ interface CartContextValue {
   clearCart: () => void;
   placeOrder: (paymentMethod: SamplePaymentMethod) => PlacedOrder | null;
   getOrderById: (orderId: string) => PlacedOrder | undefined;
+  advanceOrderSimulation: (
+    orderId: string,
+    requestedStatus?: PrototypeOrderStatus
+  ) => { ok: boolean; nextStatus?: PrototypeOrderStatus; reason?: string };
 }
 
 const CartContext = createContext<CartContextValue | undefined>(undefined);
@@ -318,6 +346,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       }
 
       const now = new Date();
+      const timeLabel = formatOrderTime(now);
       const itemSnapshots: PlacedOrderItemSnapshot[] = cartItems.map((entry) => ({
         menuItemId: entry.item.id,
         name: entry.item.name,
@@ -347,7 +376,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           paymentMethod === 'UPI_PROTOTYPE' ? 'UPI (Prototype)' : 'Pay at Counter',
         status: 'CONFIRMED',
         createdAtIso: now.toISOString(),
-        createdAtLabel: formatOrderTime(now),
+        createdAtLabel: timeLabel,
+        statusUpdatedAtLabel: timeLabel,
       };
 
       dispatch({ type: 'PLACE_ORDER', order: newOrder });
@@ -366,6 +396,30 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const getOrderById = useCallback(
     (orderId: string) => state.orders.find((order) => order.id === orderId),
+    [state.orders]
+  );
+
+  const advanceOrderSimulation = useCallback(
+    (orderId: string, requestedStatus?: PrototypeOrderStatus) => {
+      const targetOrder = state.orders.find((order) => order.id === orderId);
+      if (!targetOrder) {
+        return { ok: false, reason: 'Order not found in current session.' };
+      }
+
+      const result = advanceOrderStatus(targetOrder.status, requestedStatus);
+      if (!result.ok) {
+        return { ok: false, reason: result.reason };
+      }
+
+      dispatch({
+        type: 'UPDATE_ORDER_STATUS',
+        orderId,
+        nextStatus: result.nextStatus,
+        updatedAtLabel: formatOrderTime(new Date()),
+      });
+
+      return { ok: true, nextStatus: result.nextStatus };
+    },
     [state.orders]
   );
 
@@ -388,6 +442,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       clearCart,
       placeOrder,
       getOrderById,
+      advanceOrderSimulation,
     }),
     [
       state.selectedCampusId,
@@ -407,6 +462,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       clearCart,
       placeOrder,
       getOrderById,
+      advanceOrderSimulation,
     ]
   );
 
