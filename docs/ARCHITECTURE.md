@@ -261,7 +261,9 @@ apps/student-app/
 │   │   │   ├── orders.tsx          # Orders tab (sample preview placeholder + active cart shortcut)
 │   │   │   └── profile.tsx         # Profile tab (sample student preview)
 │   │   ├── canteen/[id].tsx        # Canteen Menu (header, availability, search, scrollable categories, add/steppers)
-│   │   └── cart.tsx                # Cart / Your order (integer-paise breakdown, steppers, empty state, checkout boundary)
+│   │   ├── cart.tsx                # Cart / Your order (integer-paise breakdown, steppers, empty state)
+│   │   ├── checkout.tsx            # Dedicated Checkout (pickup info, summary, Pay at Counter / UPI Prototype, Place Order)
+│   │   └── order-confirmation.tsx  # Order Confirmation (prominent pickup token, order snapshot, View My Orders / Home)
 │   ├── components/
 │   │   ├── app-icon.tsx            # Expo Symbols Material/SF icon wrapper
 │   │   ├── app-tabs.tsx            # Deep Teal bottom tab bar (Expo SDK 58 emitter + navigateToTab)
@@ -273,17 +275,18 @@ apps/student-app/
 │   ├── data/
 │   │   └── sample-catalog.ts       # Structured sample campuses, canteens, menu items (integer paise)
 │   └── state/
-│       └── cart-context.tsx        # Reducer-based in-memory CartProvider (single-canteen consolidation)
+│       └── cart-context.tsx        # Reducer-based in-memory CartProvider (cart + session orders + token generator)
 └── assets/
     └── images/food/                # Local bundled food & canteen photography (.jpg)
 ```
 
 #### Navigation & State Architecture
 - **Entry Point:** `expo-router/entry` (defined in `package.json`)
-- **Root Stack** (`src/app/_layout.tsx`): Wraps the app in `CartProvider` and `ThemeProvider`, rendering `(tabs)`, `canteen/[id]`, and `cart`.
+- **Root Stack** (`src/app/_layout.tsx`): Wraps the app in `CartProvider` and `ThemeProvider`, rendering `(tabs)`, `canteen/[id]`, `cart`, `checkout`, and `order-confirmation`.
 - **Tab Bar** (`src/components/app-tabs.tsx`): Custom Deep Teal (`#073B3A`) tab bar with Fresh Mint (`#B9F5D0`) active pill for `Home`, `Orders`, and `Profile`, wired to Expo SDK 58's `emitter.emit` and `navigateToTab(route.key)`.
-- **Cart State** (`src/state/cart-context.tsx`): Lightweight React Context + `useReducer` managing `selectedCampusId`, `cartCanteenId`, and `quantities`. All monetary calculations (`lineTotalPaise`, `subtotalPaise`, `chargesPaise`, `totalPaise`) use integer paise (`₹50 = 5000` paise) with zero floating-point arithmetic.
-- **Prototype Boundary:** `Proceed to Checkout` on `cart.tsx` opens an explicit sample preview modal stating that Supabase, authentication, and UPI payment processing are not connected yet.
+- **Cart & Order State** (`src/state/cart-context.tsx`): Lightweight React Context + `useReducer` managing `selectedCampusId`, `cartCanteenId`, `quantities`, `orders`, and `orderSequence`. All monetary calculations (`lineTotalPaise`, `subtotalPaise`, `chargesPaise`, `totalPaise`) use integer paise (`₹50 = 5000` paise) with zero floating-point arithmetic.
+- **Order Snapshot & Pickup Token:** `placeOrder(paymentMethod)` creates an immutable `PlacedOrder` snapshot (canteen details, item snapshots, integer-paise totals, `CONFIRMED` status, timestamp, unique ID `QB-YYMMDD-...`, and readable pickup token e.g. `C-101`), prepends it to session `orders`, and clears the cart atomically.
+- **Prototype Boundary:** Payment selection (`Pay at Counter` / `UPI (Prototype)`) and session order storage are strictly frontend-only; no Supabase persistence, real UPI gateway, or live status progression is connected yet.
 
 #### Key Dependencies (`apps/student-app`)
 | Package | Version | Purpose |

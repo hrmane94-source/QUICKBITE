@@ -206,6 +206,16 @@
     - **Physical Android Device:** Not connected during this session (`adb devices` showed only `emulator-5554`).
   - **Backend Boundary:** No Supabase, authentication, UPI payments, or live order submission implemented.
 
+### Student App UI Prototype Task 3: Checkout, Order Confirmation & Digital Pickup Token
+* **Date:** 2026-12-04
+* **Summary:**
+  - **Checkout Screen (`src/app/checkout.tsx`):** Implemented dedicated Checkout screen displaying pickup details (canteen name, location, sample prep estimate, pickup instructions), itemized order summary with integer-paise subtotal/charges/final payable, payment method selector (`Pay at Counter` and simulated `UPI (Prototype)`), empty-cart validation, loading feedback, and duplicate-submission guard (`submittingRef` + `isSubmitting`).
+  - **Order Creation & Pickup Token (`src/state/cart-context.tsx`):** Extended `CartProvider` reducer with `PLACE_ORDER` action creating an immutable `PlacedOrder` snapshot (`id` formatted `QB-YYMMDD-XXXRRR`, readable `pickupToken` formatted `<CanteenInitial>-<100+seq>` e.g. `C-101`, `CONFIRMED` initial status, timestamp, payment method, and integer-paise totals) while atomically clearing the cart.
+  - **Order Confirmation Screen (`src/app/order-confirmation.tsx`):** Implemented confirmation screen highlighting the digital pickup token, `CONFIRMED` status badge, sample prep time, order ID, canteen info, payment method, item summary, and `View My Orders` / `Back to Home` actions.
+  - **Orders Tab Integration (`src/app/(tabs)/orders.tsx`):** Integrated session order history (newest first) showing token badge, status, canteen, item summary, order ID, timestamp, payment method, and total, with tap-to-view confirmation token.
+  - **Limitations:** Session-only in-memory order storage (resets on app restart); simulated payment selection (no UPI gateway); static `CONFIRMED` status (no real-time progression).
+  - **Validation:** `npx tsc --noEmit` passed (0 errors); Android Studio emulator (`emulator-5554`) verified full `Home → Menu → Cart → Checkout (UPI Prototype) → Double-tap Place Order guard → Order Confirmation (C-101) → Orders tab → Home (cart cleared) → Orders (persisted) → Profile` with 0 `ReactNativeJS` errors in `logcat`.
+
 ---
 
 ## 3. Work In Progress & Next Steps
