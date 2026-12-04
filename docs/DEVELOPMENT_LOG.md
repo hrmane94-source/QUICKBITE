@@ -191,6 +191,21 @@
   - Starter screens (`src/app/index.tsx`, `src/app/explore.tsx`) and layout (`src/app/_layout.tsx`) were preserved as the stable baseline.
   - No application UI screens were modified or removed prematurely.
 
+### Student App UI Prototype: Home, Canteen Menu & Smart Cart (Sample Mode)
+* **Date:** 2026-12-04
+* **Summary:**
+  - **Home Screen (`src/app/(tabs)/index.tsx`):** Implemented QuickBite's Premium Hybrid Home experience with Deep Teal (`#073B3A`) curved header, cart icon + live count badge, sample campus switcher (`North Campus` / `Main Block`), `"Beat the break rush."` hero headline, live food/canteen search, sunlit campus canteen hero card (`expo-image`), and responsive `"Popular near you"` horizontal carousel.
+  - **Canteen Menu (`src/app/canteen/[id].tsx`):** Implemented full canteen menu view with canteen photography, campus/location metadata, estimated pickup & open status pills, header cart badge, live in-menu search with clear/empty states, horizontally scrollable categories (`All`, `Snacks`, `Breakfast`, `Meals`, `Beverages`, `Desserts`), veg indicators, availability status (`Available` / `Unavailable` sold-out state), `ADD` buttons, and inline `- 1 +` steppers.
+  - **Shared Reducer Cart (`src/state/cart-context.tsx` & `src/app/cart.tsx`):** Upgraded to a `useReducer`-based React Context enforcing single-canteen cart consolidation and integer-paise arithmetic (`lineTotalPaise`, `subtotalPaise`, `chargesPaise = 0`, `totalPaise`). Cart screen displays unit prices, quantities, line totals, subtotal, sample charges, final payable amount, `Clear cart` action, empty-cart state (`Continue shopping`), and a clearly labeled `Proceed to Checkout` prototype boundary modal.
+  - **Navigation Fix (`src/components/app-tabs.tsx`):** Resolved `Cannot read property 'emit' of undefined` by updating the custom tab bar to use Expo SDK 58's `emitter.emit` and `navigateToTab(route.key)`.
+  - **Validation:**
+    - `npx tsc --noEmit`: Passed (0 errors).
+    - `npx expo-doctor`: 19/20 passed (only upstream minor/patch SDK 58 package version updates flagged; dependencies intentionally kept unchanged).
+    - `npx expo lint`: Not run (ESLint is not installed/configured in `apps/student-app`).
+    - **Android Studio Emulator (`emulator-5554`):** Verified Home → Canteen Menu → Add/Increment items → Cart → Clear Cart → Empty Cart → Continue Shopping → Orders/Profile/Home tab switching.
+    - **Physical Android Device:** Not connected during this session (`adb devices` showed only `emulator-5554`).
+  - **Backend Boundary:** No Supabase, authentication, UPI payments, or live order submission implemented.
+
 ---
 
 ## 3. Work In Progress & Next Steps

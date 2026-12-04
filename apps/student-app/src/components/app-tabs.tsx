@@ -1,32 +1,166 @@
-import { NativeTabs } from 'expo-router/native-tabs';
-import { useColorScheme } from 'react-native';
+import { Tabs } from 'expo-router';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Colors } from '@/constants/theme';
+import { AppIcon, type AppIconName } from '@/components/app-icon';
+import { ColorTokens, Radii } from '@/constants/theme';
+import { useCart } from '@/state/cart-context';
 
-export default function AppTabs() {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+interface CustomTabBarProps {
+  state: {
+    index: number;
+    routes: Array<{ key: string; name: string }>;
+  };
+  emitter: {
+    emit: (event: {
+      type: 'tabPress';
+      target: string;
+      canPreventDefault: boolean;
+    }) => { defaultPrevented: boolean };
+  };
+  navigateToTab: (routeKey: string) => void;
+}
+
+const TAB_CONFIG: Record<string, { label: string; icon: AppIconName }> = {
+  index: { label: 'Home', icon: 'home' },
+  orders: { label: 'Orders', icon: 'orders' },
+  profile: { label: 'Profile', icon: 'profile' },
+};
+
+function QuickBiteTabBar({ state, emitter, navigateToTab }: CustomTabBarProps) {
+  const insets = useSafeAreaInsets();
+  const { totalItems } = useCart();
 
   return (
-    <NativeTabs
-      backgroundColor={colors.background}
-      indicatorColor={colors.backgroundElement}
-      labelStyle={{ selected: { color: colors.text } }}>
-      <NativeTabs.Trigger name="index">
-        <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/home.png')}
-          renderingMode="template"
-        />
-      </NativeTabs.Trigger>
+    <View
+      style={[
+        styles.barOuter,
+        {
+          paddingBottom: Math.max(insets.bottom, 10),
+        },
+      ]}>
+      <View style={styles.barInner}>
+        {state.routes.map((route, index) => {
+          const isFocused = state.index === index;
+          const config = TAB_CONFIG[route.name] ?? { label: route.name, icon: 'home' as AppIconName };
 
-      <NativeTabs.Trigger name="explore">
-        <NativeTabs.Trigger.Label>Explore</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/explore.png')}
-          renderingMode="template"
-        />
-      </NativeTabs.Trigger>
-    </NativeTabs>
+          const onPress = () => {
+            const event = emitter.emit({
+              type: 'tabPress',
+              target: route.key,
+              canPreventDefault: true,
+            });
+            if (!isFocused && !event.defaultPrevented) {
+              navigateToTab(route.key);
+            }
+          };
+
+          return (
+            <Pressable
+              key={route.key}
+              onPress={onPress}
+              accessibilityRole="button"
+              accessibilityState={isFocused ? { selected: true } : {}}
+              accessibilityLabel={config.label}
+              style={({ pressed }) => [
+                styles.tabItem,
+                isFocused && styles.tabItemActive,
+                pressed && styles.tabItemPressed,
+              ]}>
+              <View style={styles.iconWrap}>
+                <AppIcon
+                  name={config.icon}
+                  size={20}
+                  color={isFocused ? ColorTokens.brand.primary : '#E7F3F0'}
+                />
+                {route.name === 'orders' && totalItems > 0 && (
+                  <View style={styles.dotBadge} />
+                )}
+              </View>
+              <Text
+                style={[
+                  styles.tabLabel,
+                  isFocused ? styles.tabLabelActive : styles.tabLabelInactive,
+                ]}>
+                {config.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
   );
 }
+
+export default function AppTabs() {
+  return (
+    <Tabs
+      screenOptions={{
+        headerShown: false,
+      }}
+      tabBar={(props) => <QuickBiteTabBar {...(props as unknown as CustomTabBarProps)} />}>
+      <Tabs.Screen name="index" options={{ title: 'Home' }} />
+      <Tabs.Screen name="orders" options={{ title: 'Orders' }} />
+      <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+    </Tabs>
+  );
+}
+
+const styles = StyleSheet.create({
+  barOuter: {
+    backgroundColor: ColorTokens.brand.primary,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    paddingTop: 8,
+    paddingHorizontal: 14,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    elevation: 12,
+  },
+  barInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+  },
+  tabItem: {
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 22,
+    borderRadius: Radii.pill,
+    gap: 2,
+  },
+  tabItemActive: {
+    backgroundColor: ColorTokens.brand.accent,
+  },
+  tabItemPressed: {
+    opacity: 0.85,
+  },
+  iconWrap: {
+    position: 'relative',
+  },
+  dotBadge: {
+    position: 'absolute',
+    top: -2,
+    right: -4,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: ColorTokens.brand.highlight,
+    borderWidth: 1,
+    borderColor: ColorTokens.brand.primary,
+  },
+  tabLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  tabLabelActive: {
+    color: ColorTokens.brand.primary,
+  },
+  tabLabelInactive: {
+    color: '#E7F3F0',
+  },
+});

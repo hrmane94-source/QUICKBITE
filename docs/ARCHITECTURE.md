@@ -254,42 +254,36 @@ apps/student-app/
 ├── expo-env.d.ts                   # Expo Router typed routes declaration
 ├── src/
 │   ├── app/                        # Expo Router file-based screen routes
-│   │   ├── _layout.tsx             # Root navigator: ThemeProvider, AnimatedSplashOverlay, AppTabs
-│   │   ├── index.tsx               # Home tab (Expo starter screen — to be replaced)
-│   │   └── explore.tsx             # Explore tab (Expo starter screen — to be replaced)
+│   │   ├── _layout.tsx             # Root stack: CartProvider, ThemeProvider, AnimatedSplashOverlay
+│   │   ├── (tabs)/                 # Bottom tab navigator (Home, Orders, Profile)
+│   │   │   ├── _layout.tsx         # Tabs wrapper rendering custom Deep Teal AppTabs
+│   │   │   ├── index.tsx           # Home screen (campus selector, search, featured canteen, popular carousel)
+│   │   │   ├── orders.tsx          # Orders tab (sample preview placeholder + active cart shortcut)
+│   │   │   └── profile.tsx         # Profile tab (sample student preview)
+│   │   ├── canteen/[id].tsx        # Canteen Menu (header, availability, search, scrollable categories, add/steppers)
+│   │   └── cart.tsx                # Cart / Your order (integer-paise breakdown, steppers, empty state, checkout boundary)
 │   ├── components/
-│   │   ├── animated-icon.tsx       # Animated Expo logo icon (starter)
-│   │   ├── app-tabs.tsx            # Tab bar navigator component
-│   │   ├── external-link.tsx       # Pressable external link wrapper
-│   │   ├── hint-row.tsx            # Hint display row (starter)
-│   │   ├── themed-text.tsx         # Theme-aware Text component
-│   │   ├── themed-view.tsx         # Theme-aware View component
-│   │   ├── web-badge.tsx           # Expo web badge (web platform only)
-│   │   └── ui/
-│   │       └── collapsible.tsx     # Reanimated-powered collapsible (starter)
+│   │   ├── app-icon.tsx            # Expo Symbols Material/SF icon wrapper
+│   │   ├── app-tabs.tsx            # Deep Teal bottom tab bar (Expo SDK 58 emitter + navigateToTab)
+│   │   ├── floating-cart-bar.tsx   # Floating Deep Teal cart summary bar
+│   │   ├── food-thumbnail.tsx      # Expo Image food thumbnails & canteen hero banner with fallbacks
+│   │   └── animated-icon.tsx       # Splash overlay & animated icon helpers
 │   ├── constants/
-│   │   └── theme.ts                # Colour tokens, Spacing, Fonts, BottomTabInset, MaxContentWidth
-│   ├── hooks/
-│   │   ├── use-color-scheme.ts     # Device color scheme hook
-│   │   └── use-theme.ts            # Active theme object hook
-│   └── global.css                  # Global stylesheet (NativeWind/CSS Interop ready)
-├── assets/
-│   ├── images/                     # App icons, splash, tab icons, tutorial images
-│   └── expo.icon/                  # iOS adaptive icon assets
-└── scripts/
-    └── reset-project.js            # Expo new-project reset utility
+│   │   └── theme.ts                # QuickBite ColorTokens, Spacing, Radii, Fonts
+│   ├── data/
+│   │   └── sample-catalog.ts       # Structured sample campuses, canteens, menu items (integer paise)
+│   └── state/
+│       └── cart-context.tsx        # Reducer-based in-memory CartProvider (single-canteen consolidation)
+└── assets/
+    └── images/food/                # Local bundled food & canteen photography (.jpg)
 ```
 
-#### Navigation Architecture
+#### Navigation & State Architecture
 - **Entry Point:** `expo-router/entry` (defined in `package.json`)
-- **Root Layout** (`src/app/_layout.tsx`): Renders `ThemeProvider` (Expo Router) wrapping `AnimatedSplashOverlay` and the `AppTabs` tab navigator.
-- **Tab Navigator** (`src/components/app-tabs.tsx`): Provides bottom tab navigation between `index` (Home) and `explore` screens.
-- **Screens (current — Expo starter, to be replaced):**
-  - `src/app/index.tsx` — Home screen with Expo animated icon and development hints.
-  - `src/app/explore.tsx` — Expo feature showcase screen.
-
-> [!IMPORTANT]
-> Existing Expo starter screens (`index.tsx`, `explore.tsx`) are **not** production QuickBite screens. They are preserved as the app development baseline. Full QuickBite UI (canteen discovery, menu, cart, order tracking) will replace them in upcoming milestones.
+- **Root Stack** (`src/app/_layout.tsx`): Wraps the app in `CartProvider` and `ThemeProvider`, rendering `(tabs)`, `canteen/[id]`, and `cart`.
+- **Tab Bar** (`src/components/app-tabs.tsx`): Custom Deep Teal (`#073B3A`) tab bar with Fresh Mint (`#B9F5D0`) active pill for `Home`, `Orders`, and `Profile`, wired to Expo SDK 58's `emitter.emit` and `navigateToTab(route.key)`.
+- **Cart State** (`src/state/cart-context.tsx`): Lightweight React Context + `useReducer` managing `selectedCampusId`, `cartCanteenId`, and `quantities`. All monetary calculations (`lineTotalPaise`, `subtotalPaise`, `chargesPaise`, `totalPaise`) use integer paise (`₹50 = 5000` paise) with zero floating-point arithmetic.
+- **Prototype Boundary:** `Proceed to Checkout` on `cart.tsx` opens an explicit sample preview modal stating that Supabase, authentication, and UPI payment processing are not connected yet.
 
 #### Key Dependencies (`apps/student-app`)
 | Package | Version | Purpose |

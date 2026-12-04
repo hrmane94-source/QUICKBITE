@@ -1,26 +1,57 @@
 /**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://unistyl.es/), etc.
+ * QuickBite Design System Tokens ("Premium Hybrid")
+ * Reference: docs/DESIGN_SYSTEM.md
  */
 
 import '@/global.css';
 
 import { Platform } from 'react-native';
 
+export const ColorTokens = {
+  brand: {
+    primary: '#073B3A',      // Deep Teal
+    primaryDark: '#052A29',  // Deeper Teal for subtle depth
+    accent: '#B9F5D0',       // Fresh Mint
+    accentSoft: '#DDF7E7',   // Soft Mint pill surface
+    background: '#FAF9F4',   // Soft Ivory
+    highlight: '#FF735C',    // Coral
+    highlightDeep: '#C92A2A',// Deep Coral/Red underline & active indicator
+    textPrimary: '#202726',  // Charcoal
+  },
+  surface: {
+    cardLight: '#FFFFFF',
+    cardElevated: '#F4F2EB',
+    cardDark: '#0D1A19',
+    divider: '#E4E2DC',
+  },
+  text: {
+    primary: '#202726',
+    secondary: '#5C6664',
+    muted: '#7A8583',
+    inverse: '#FAF9F4',
+  },
+  feedback: {
+    success: '#10B981',
+    warning: '#F59E0B',
+    error: '#EF4444',
+    info: '#3B82F6',
+  },
+} as const;
+
 export const Colors = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+    text: ColorTokens.brand.textPrimary,
+    background: ColorTokens.brand.background,
+    backgroundElement: ColorTokens.surface.cardElevated,
+    backgroundSelected: ColorTokens.brand.accentSoft,
+    textSecondary: ColorTokens.text.secondary,
   },
   dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+    text: ColorTokens.brand.textPrimary,
+    background: ColorTokens.brand.background,
+    backgroundElement: ColorTokens.surface.cardElevated,
+    backgroundSelected: ColorTokens.brand.accentSoft,
+    textSecondary: ColorTokens.text.secondary,
   },
 } as const;
 
@@ -28,13 +59,9 @@ export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
 export const Fonts = Platform.select({
   ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
     sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
     serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
     rounded: 'ui-rounded',
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
     mono: 'ui-monospace',
   },
   default: {
@@ -61,5 +88,13 @@ export const Spacing = {
   six: 64,
 } as const;
 
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
-export const MaxContentWidth = 800;
+export const Radii = {
+  sm: 8,
+  md: 14,
+  lg: 20,
+  xl: 26,
+  pill: 999,
+} as const;
+
+export const BottomTabInset = Platform.select({ ios: 74, android: 78 }) ?? 76;
+export const MaxContentWidth = 600;
