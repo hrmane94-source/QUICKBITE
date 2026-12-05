@@ -254,18 +254,27 @@ apps/student-app/
 ├── expo-env.d.ts                   # Expo Router typed routes declaration
 ├── src/
 │   ├── app/                        # Expo Router file-based screen routes
-│   │   ├── _layout.tsx             # Root stack: CartProvider, ThemeProvider, AnimatedSplashOverlay
+│   │   ├── _layout.tsx             # Root stack: AuthProvider, CartProvider, ThemeProvider, boot auth redirect
+│   │   ├── (auth)/                 # Authentication & onboarding stack (prototype UI)
+│   │   │   ├── _layout.tsx         # Auth stack navigator
+│   │   │   ├── welcome.tsx         # Welcome screen, legal modal, __DEV__ sample app preview
+│   │   │   ├── login.tsx           # Email/password login form + Zod validation
+│   │   │   ├── register.tsx        # Student signup + college picker + Terms consent
+│   │   │   ├── forgot-password.tsx # Recovery instructions & email validation
+│   │   │   ├── reset-password.tsx  # Deep-link token check & new password form
+│   │   │   └── select-college.tsx  # Campus search, active/unavailable cards, onboarding state
 │   │   ├── (tabs)/                 # Bottom tab navigator (Home, Orders, Profile)
 │   │   │   ├── _layout.tsx         # Tabs wrapper rendering custom Deep Teal AppTabs
 │   │   │   ├── index.tsx           # Home screen (campus selector, search, featured canteen, popular carousel)
-│   │   │   ├── orders.tsx          # Orders tab (sample preview placeholder + active cart shortcut)
-│   │   │   └── profile.tsx         # Profile tab (sample student preview)
+│   │   │   ├── orders.tsx          # Orders tab (session history + Track order navigation)
+│   │   │   └── profile.tsx         # Profile tab (auth status, Sign In/Create Account, Change Sample College)
 │   │   ├── canteen/[id].tsx        # Canteen Menu (header, availability, search, scrollable categories, add/steppers)
 │   │   ├── cart.tsx                # Cart / Your order (integer-paise breakdown, steppers, empty state)
 │   │   ├── checkout.tsx            # Dedicated Checkout (pickup info, summary, Pay at Counter / UPI Prototype, Place Order)
 │   │   ├── order-confirmation.tsx  # Order Confirmation (prominent pickup token, order snapshot, View My Orders / Home)
 │   │   └── order-tracking.tsx      # Order Tracking (vertical status timeline, prominent ready token, prototype simulation)
 │   ├── components/
+│   │   ├── auth/                   # Reusable auth UI (AuthHeader, AuthInput, PasswordInput, PrimaryAuthButton, FormErrorMessage, CollegeSelectionCard)
 │   │   ├── app-icon.tsx            # Expo Symbols Material/SF icon wrapper
 │   │   ├── app-tabs.tsx            # Deep Teal bottom tab bar (Expo SDK 58 emitter + navigateToTab)
 │   │   ├── floating-cart-bar.tsx   # Floating Deep Teal cart summary bar
@@ -274,16 +283,22 @@ apps/student-app/
 │   ├── constants/
 │   │   └── theme.ts                # QuickBite ColorTokens, Spacing, Radii, Fonts
 │   ├── data/
-│   │   └── sample-catalog.ts       # Structured sample campuses, canteens, menu items (integer paise)
-│   └── state/
-│       └── cart-context.tsx        # Reducer-based in-memory CartProvider (cart + session orders + token generator)
+│   │   └── sample-catalog.ts       # Structured sample campuses (active + coming soon), canteens, menu items
+│   ├── services/
+│   │   └── auth-service.ts         # StudentAuthService contract + prototypeAuthService (S5 Supabase swap point)
+│   ├── state/
+│   │   ├── auth-context.tsx        # AuthProvider, useAuth, useProtectedRouteState (no fake sessions)
+│   │   └── cart-context.tsx        # Reducer-based in-memory CartProvider (cart + session orders + token generator)
+│   └── utils/
+│       └── auth-validation.ts      # Zod 4 auth form schemas & password strength scorer
 └── assets/
     └── images/food/                # Local bundled food & canteen photography (.jpg)
 ```
 
 #### Navigation & State Architecture
 - **Entry Point:** `expo-router/entry` (defined in `package.json`)
-- **Root Stack** (`src/app/_layout.tsx`): Wraps the app in `CartProvider` and `ThemeProvider`, rendering `(tabs)`, `canteen/[id]`, `cart`, `checkout`, and `order-confirmation`.
+- **Root Stack** (`src/app/_layout.tsx`): Wraps the app in `AuthProvider`, `CartProvider`, and `ThemeProvider`, rendering `(auth)`, `(tabs)`, `canteen/[id]`, `cart`, `checkout`, `order-confirmation`, and `order-tracking`. A one-time boot redirect sends unauthenticated cold launches to `/(auth)/welcome`; `useProtectedRouteState()` prepares reactive route guarding for S5 Supabase Auth.
+- **Auth Service & Validation (`src/services/auth-service.ts`, `src/utils/auth-validation.ts`):** Defines `StudentAuthService` (`getSession`, `signIn`, `register`, `requestPasswordRecovery`, `completePasswordReset`, `signOut`) backed by `prototypeAuthService` (`BACKEND_NOT_CONNECTED` / `INVALID_RECOVERY_LINK`, never issuing fake tokens). Form schemas align with `@quickbite/shared` `studentSchema` without collecting sensitive IDs.
 - **Tab Bar** (`src/components/app-tabs.tsx`): Custom Deep Teal (`#073B3A`) tab bar with Fresh Mint (`#B9F5D0`) active pill for `Home`, `Orders`, and `Profile`, wired to Expo SDK 58's `emitter.emit` and `navigateToTab(route.key)`.
 - **Cart & Order State** (`src/state/cart-context.tsx`): Lightweight React Context + `useReducer` managing `selectedCampusId`, `cartCanteenId`, `quantities`, `orders`, and `orderSequence`. All monetary calculations (`lineTotalPaise`, `subtotalPaise`, `chargesPaise`, `totalPaise`) use integer paise (`₹50 = 5000` paise) with zero floating-point arithmetic.
 - **Order Snapshot & Pickup Token:** `placeOrder(paymentMethod)` creates an immutable `PlacedOrder` snapshot (canteen details, item snapshots, integer-paise totals, `CONFIRMED` status, timestamp, unique ID `QB-YYMMDD-...`, and readable pickup token e.g. `C-101`), prepends it to session `orders`, and clears the cart atomically.

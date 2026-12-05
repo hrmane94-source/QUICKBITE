@@ -74,6 +74,15 @@ export const SAMPLE_CAMPUSES: SampleCampus[] = [
     state: 'Maharashtra',
     isActive: true,
   },
+  {
+    id: '11111111-1111-4111-8111-111111111103',
+    name: 'MIT-WPU — Kothrud Campus (Sample)',
+    shortLabel: 'Kothrud Campus',
+    slug: 'mit-wpu-kothrud',
+    city: 'Pune',
+    state: 'Maharashtra',
+    isActive: false,
+  },
 ];
 
 export const SAMPLE_CANTEENS: SampleCanteen[] = [
@@ -321,6 +330,10 @@ export function formatRupeesFromPaise(paise: number): string {
 
 export function getCampusById(campusId: string): SampleCampus {
   return SAMPLE_CAMPUSES.find((c) => c.id === campusId) ?? SAMPLE_CAMPUSES[0];
+}
+
+export function getActiveCampuses(): SampleCampus[] {
+  return SAMPLE_CAMPUSES.filter((c) => c.isActive);
 }
 
 export function getCanteenById(canteenId: string): SampleCanteen | undefined {

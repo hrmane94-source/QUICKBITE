@@ -18,9 +18,9 @@ import { CanteenBanner, FoodThumbnail } from '@/components/food-thumbnail';
 import { ColorTokens, Radii } from '@/constants/theme';
 import {
   formatRupeesFromPaise,
+  getActiveCampuses,
   getCampusById,
   getCanteensForCampus,
-  SAMPLE_CAMPUSES,
   SAMPLE_MENU_ITEMS,
   type SampleMenuItem,
 } from '@/data/sample-catalog';
@@ -376,7 +376,7 @@ export default function HomeScreen() {
                 <AppIcon name="close" size={20} color={ColorTokens.brand.textPrimary} />
               </Pressable>
             </View>
-            {SAMPLE_CAMPUSES.map((campus) => {
+            {getActiveCampuses().map((campus) => {
               const isSelected = campus.id === selectedCampusId;
               return (
                 <Pressable

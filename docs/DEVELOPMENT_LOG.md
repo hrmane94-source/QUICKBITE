@@ -230,6 +230,16 @@
     - Android Studio Emulator (`emulator-5554`): Verified order creation, `Orders` tab card, `OrderTrackingScreen` progression (`CONFIRMED → ACCEPTED → PREPARING → READY_FOR_PICKUP → COMPLETED`), disabled post-completion transitions, hardware back navigation, and 0 `ReactNativeJS` errors in `logcat`.
     - Browser QA (`http://localhost:5173`): Verified 0 console errors, desktop (`1280×800`) and mobile (`390×844`) responsive layout, overview counts, filter tabs, and advancing token `C-105` through all stages to `Completed`.
 
+### Student App S2: Authentication, Welcome & College Onboarding UI
+* **Date:** 2026-12-05
+* **Summary:**
+  - **Authentication Architecture (`src/services/auth-service.ts`, `src/state/auth-context.tsx`, `src/utils/auth-validation.ts`):** Defined `StudentAuthService` contract, `prototypeAuthService` (explicitly returning `BACKEND_NOT_CONNECTED` / `INVALID_RECOVERY_LINK` without creating fake sessions or tokens), `AuthProvider` (`useAuth`, `useProtectedRouteState`), and Zod 4 validation schemas (`loginFormSchema`, `registerFormSchema`, `forgotPasswordFormSchema`, `resetPasswordFormSchema`, `getPasswordStrength`).
+  - **Auth & Onboarding Screens (`src/app/(auth)/`):** Created `_layout.tsx`, `welcome.tsx` (`"Skip the queue. Enjoy your break."`, legal preview modal, `__DEV__`-only sample app entry), `login.tsx`, `register.tsx` (without sensitive ID fields), `forgot-password.tsx`, `reset-password.tsx`, and `select-college.tsx` (campus search, `isActive` vs `Coming soon` disabled state, explicit Continue state commit).
+  - **Reusable Components (`src/components/auth/`):** Created `AuthHeader`, `AuthInput`, `PasswordInput`, `PrimaryAuthButton`, `FormErrorMessage`, and `CollegeSelectionCard`.
+  - **Navigation & Profile Integration (`src/app/_layout.tsx`, `src/app/(tabs)/profile.tsx`):** Added one-time unauthenticated boot redirect to `/(auth)/welcome` and added Sign In / Change Sample College actions in Profile.
+  - **Validation & Fixes:** Fixed two QA-discovered Zod 4 schema edge cases in `auth-validation.ts` (trimming `fullName` via `.pipe(studentSchema.shape.displayName)` to reject whitespace-only names, and using `.superRefine()` so password mismatch and unchecked Terms errors surface simultaneously).
+  - **Independent QA (`emulator-5554` & `npx tsc --noEmit`):** TypeScript exited with code `0`; all 18 UI/validation/navigation/keyboard/back-button checks verified on `Medium_Phone_API_37.0` with 0 `ReactNativeJS` errors in `logcat`. Backend Supabase integration remains pending (S5).
+
 ---
 
 ## 3. Work In Progress & Next Steps

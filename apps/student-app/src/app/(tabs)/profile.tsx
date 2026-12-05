@@ -1,41 +1,131 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { type Href, router } from 'expo-router';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
+import { PrimaryAuthButton } from '@/components/auth';
 import { ColorTokens, Radii } from '@/constants/theme';
 import { getCampusById } from '@/data/sample-catalog';
+import { useAuth } from '@/state/auth-context';
 import { useCart } from '@/state/cart-context';
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
+  const { user, selectedCollegeId, isAuthenticated, signOut, isLoading } = useAuth();
   const { selectedCampusId } = useCart();
-  const campus = getCampusById(selectedCampusId);
+
+  const campus = getCampusById(selectedCollegeId ?? selectedCampusId);
+  const statusLabel =
+    user === null ? 'Not signed in • Auth Prototype' : 'Signed in';
 
   return (
     <View style={styles.screen}>
       <View style={[styles.header, { paddingTop: Math.max(insets.top + 10, 20) }]}>
         <Text style={styles.headerTitle}>Profile</Text>
-        <Text style={styles.headerSub}>Sample student preview</Text>
+        <Text style={styles.headerSub}>{statusLabel}</Text>
       </View>
 
-      <View style={styles.content}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}>
         <View style={styles.profileCard}>
           <View style={styles.avatar}>
-            <AppIcon name="profile" size={28} color={ColorTokens.brand.primary} />
+            <AppIcon
+              name={user ? 'verifiedUser' : 'profile'}
+              size={28}
+              color={ColorTokens.brand.primary}
+            />
           </View>
           <View style={styles.profileMeta}>
-            <Text style={styles.studentName}>Campus Student (Sample)</Text>
+            <Text style={styles.studentName}>
+              {user ? user.displayName : 'Guest Student'}
+            </Text>
+            <Text style={styles.statusText}>{statusLabel}</Text>
             <Text style={styles.studentCampus}>{campus.name}</Text>
           </View>
         </View>
 
-        <View style={styles.infoBox}>
-          <Text style={styles.infoTitle}>Not signed in</Text>
-          <Text style={styles.infoDesc}>
-            Mobile/Email OTP authentication and College ID OCR scanning are planned for upcoming milestones. No account or personal data is stored right now.
+        <View style={styles.campusCard}>
+          <View style={styles.campusCardHeader}>
+            <AppIcon name="location" size={16} color={ColorTokens.brand.primary} />
+            <Text style={styles.campusCardLabel}>Selected Campus</Text>
+          </View>
+          <Text style={styles.campusName}>{campus.name}</Text>
+          <Text style={styles.campusMeta}>
+            {campus.shortLabel} • {campus.city}, {campus.state}
           </Text>
         </View>
-      </View>
+
+        <View style={styles.actionsSection}>
+          <Pressable
+            onPress={() => router.push('/(auth)/welcome' as Href)}
+            style={({ pressed }) => [styles.actionCard, pressed && styles.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Sign In or Create Account">
+            <View style={styles.actionIconBox}>
+              <AppIcon name="lock" size={20} color={ColorTokens.brand.primary} />
+            </View>
+            <View style={styles.actionTextWrap}>
+              <Text style={styles.actionTitle}>Sign In or Create Account</Text>
+              <Text style={styles.actionSub}>
+                Open QuickBite welcome, sign in, and registration screens
+              </Text>
+            </View>
+            <AppIcon
+              name="chevronRight"
+              size={20}
+              color={ColorTokens.text.secondary}
+            />
+          </Pressable>
+
+          <Pressable
+            onPress={() =>
+              router.push({
+                pathname: '/(auth)/select-college',
+                params: { next: 'home' },
+              } as Href)
+            }
+            style={({ pressed }) => [styles.actionCard, pressed && styles.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Change Sample College">
+            <View style={styles.actionIconBox}>
+              <AppIcon name="school" size={20} color={ColorTokens.brand.primary} />
+            </View>
+            <View style={styles.actionTextWrap}>
+              <Text style={styles.actionTitle}>Change Sample College</Text>
+              <Text style={styles.actionSub}>
+                Switch active sample campus ({campus.shortLabel})
+              </Text>
+            </View>
+            <AppIcon
+              name="chevronRight"
+              size={20}
+              color={ColorTokens.text.secondary}
+            />
+          </Pressable>
+        </View>
+
+        {isAuthenticated && (
+          <PrimaryAuthButton
+            title="Sign Out"
+            variant="secondary"
+            loading={isLoading}
+            onPress={signOut}
+          />
+        )}
+
+        <View style={styles.infoBox}>
+          <Text style={styles.infoTitle}>
+            {user === null ? 'Not signed in • Auth Prototype' : 'Account Connected'}
+          </Text>
+          <Text style={styles.infoDesc}>
+            {user === null
+              ? 'Supabase Auth and College ID verification are scheduled for S5. No account session or personal data is stored right now.'
+              : `Signed in as ${user.email ?? user.phoneNumber ?? user.displayName}.`}
+          </Text>
+        </View>
+      </ScrollView>
     </View>
   );
 }
@@ -62,6 +152,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     marginTop: 2,
+  },
+  scroll: {
+    flex: 1,
   },
   content: {
     padding: 20,
@@ -94,9 +187,82 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '800',
   },
+  statusText: {
+    color: ColorTokens.brand.primary,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
   studentCampus: {
     color: ColorTokens.text.secondary,
     fontSize: 13,
+  },
+  campusCard: {
+    backgroundColor: ColorTokens.surface.cardLight,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: ColorTokens.surface.divider,
+    padding: 16,
+    gap: 4,
+  },
+  campusCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
+  },
+  campusCardLabel: {
+    color: ColorTokens.brand.primary,
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  campusName: {
+    color: ColorTokens.brand.textPrimary,
+    fontSize: 15.5,
+    fontWeight: '800',
+  },
+  campusMeta: {
+    color: ColorTokens.text.secondary,
+    fontSize: 13,
+  },
+  actionsSection: {
+    gap: 10,
+  },
+  actionCard: {
+    backgroundColor: ColorTokens.surface.cardLight,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: ColorTokens.surface.divider,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  actionIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: ColorTokens.brand.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  actionTitle: {
+    color: ColorTokens.brand.textPrimary,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  actionSub: {
+    color: ColorTokens.text.secondary,
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
+  pressed: {
+    opacity: 0.85,
   },
   infoBox: {
     backgroundColor: ColorTokens.brand.accentSoft,

@@ -22,7 +22,16 @@ export type AppIconName =
   | 'payments'
   | 'wallet'
   | 'ticket'
-  | 'receipt';
+  | 'receipt'
+  | 'visibility'
+  | 'visibilityOff'
+  | 'lock'
+  | 'mail'
+  | 'school'
+  | 'arrowForward'
+  | 'error'
+  | 'shield'
+  | 'verifiedUser';
 
 type SymbolNameProp = ComponentProps<typeof SymbolView>['name'];
 
@@ -47,6 +56,15 @@ const ICON_MAP: Record<AppIconName, SymbolNameProp> = {
   wallet: { ios: 'creditcard', android: 'account_balance_wallet', web: 'account_balance_wallet' },
   ticket: { ios: 'ticket', android: 'confirmation_number', web: 'confirmation_number' },
   receipt: { ios: 'doc.text', android: 'receipt_long', web: 'receipt_long' },
+  visibility: { ios: 'eye', android: 'visibility', web: 'visibility' },
+  visibilityOff: { ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' },
+  lock: { ios: 'lock', android: 'lock', web: 'lock' },
+  mail: { ios: 'envelope', android: 'mail', web: 'mail' },
+  school: { ios: 'graduationcap', android: 'school', web: 'school' },
+  arrowForward: { ios: 'arrow.right', android: 'arrow_forward', web: 'arrow_forward' },
+  error: { ios: 'exclamationmark.circle', android: 'error', web: 'error' },
+  shield: { ios: 'lock.shield', android: 'shield', web: 'shield' },
+  verifiedUser: { ios: 'checkmark.shield', android: 'verified_user', web: 'verified_user' },
 };
 
 interface AppIconProps {
