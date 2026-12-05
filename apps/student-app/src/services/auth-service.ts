@@ -70,7 +70,7 @@ export const prototypeAuthService: StudentAuthService = {
       ok: false,
       code: 'BACKEND_NOT_CONNECTED',
       message:
-        'Authentication prototype: Supabase Auth is not connected yet (scheduled for S5). No session or token was created.',
+        'Sign-in coming soon: Supabase Authentication connects in S5. No session or token was created.',
     };
   },
 
@@ -80,7 +80,7 @@ export const prototypeAuthService: StudentAuthService = {
       ok: false,
       code: 'BACKEND_NOT_CONNECTED',
       message:
-        'Registration prototype: Supabase backend is not connected yet (scheduled for S5). Account was not created.',
+        'Account creation coming soon: Supabase backend connects in S5. No account was created.',
     };
   },
 
@@ -90,7 +90,7 @@ export const prototypeAuthService: StudentAuthService = {
       ok: false,
       code: 'BACKEND_NOT_CONNECTED',
       message:
-        'Password recovery prototype: Email delivery requires Supabase Auth (scheduled for S5). No recovery email was sent.',
+        'Password recovery coming soon (S5): No reset email was sent.',
     };
   },
 
@@ -101,14 +101,14 @@ export const prototypeAuthService: StudentAuthService = {
         ok: false,
         code: 'INVALID_RECOVERY_LINK',
         message:
-          'No active recovery token. Password reset requires a valid Supabase recovery deep link (quickbite://reset-password).',
+          'Password update coming soon (S5): No active recovery deep link (quickbite://reset-password) was detected, and your password was not updated.',
       };
     }
     return {
       ok: false,
       code: 'BACKEND_NOT_CONNECTED',
       message:
-        'Password reset prototype: Updating credentials requires Supabase Auth (scheduled for S5).',
+        'Password update coming soon (S5): Password was not updated.',
     };
   },
 

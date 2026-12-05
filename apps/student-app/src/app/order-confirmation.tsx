@@ -1,11 +1,10 @@
-import { ORDER_STATUS_META } from '@quickbite/shared';
+import { formatPaiseToInr, ORDER_STATUS_META } from '@quickbite/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ColorTokens, Fonts, Radii } from '@/constants/theme';
-import { formatRupeesFromPaise } from '@/data/sample-catalog';
 import { useCart } from '@/state/cart-context';
 
 export default function OrderConfirmationScreen() {
@@ -13,7 +12,7 @@ export default function OrderConfirmationScreen() {
   const insets = useSafeAreaInsets();
   const { getOrderById, orders } = useCart();
 
-  const order = (orderId ? getOrderById(orderId) : undefined) ?? orders[0];
+  const order = orderId ? getOrderById(orderId) : orders[0];
 
   if (!order) {
     return (
@@ -23,6 +22,7 @@ export default function OrderConfirmationScreen() {
           styles.emptyWrap,
           { paddingTop: Math.max(insets.top + 16, 28) },
         ]}>
+        <AppIcon name="receipt" size={34} color={ColorTokens.brand.primary} />
         <Text style={styles.emptyTitle}>Order not found</Text>
         <Text style={styles.emptySub}>
           This prototype stores sample orders in session memory only.
@@ -36,6 +36,8 @@ export default function OrderConfirmationScreen() {
     );
   }
 
+  const statusMeta = ORDER_STATUS_META[order.status];
+
   return (
     <View style={styles.screen}>
       {/* Deep Teal Confirmation Header */}
@@ -43,9 +45,9 @@ export default function OrderConfirmationScreen() {
         <View style={styles.successIconWrap}>
           <AppIcon name="checkCircle" size={34} color={ColorTokens.brand.accent} />
         </View>
-        <Text style={styles.headerTitle}>Order Confirmed</Text>
+        <Text style={styles.headerTitle}>{statusMeta.label}</Text>
         <Text style={styles.headerSub}>
-          Sample order recorded for this session. Show your pickup token at the counter.
+          Sample order recorded for this session. Track status or show your pickup token at the counter once ready.
         </Text>
       </View>
 
@@ -53,14 +55,20 @@ export default function OrderConfirmationScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}>
+        {/* Honest Prototype Banner */}
+        <View style={styles.prototypeBanner}>
+          <AppIcon name="shield" size={16} color={ColorTokens.brand.primary} />
+          <Text style={styles.prototypeBannerText}>
+            In-memory prototype — not sent to a live canteen
+          </Text>
+        </View>
+
         {/* Prominent Digital Pickup Token Card */}
         <View style={styles.tokenCard}>
           <View style={styles.tokenTopRow}>
             <Text style={styles.tokenLabel}>DIGITAL PICKUP TOKEN</Text>
             <View style={styles.statusBadge}>
-              <Text style={styles.statusBadgeText}>
-                {ORDER_STATUS_META[order.status].label}
-              </Text>
+              <Text style={styles.statusBadgeText}>{statusMeta.label}</Text>
             </View>
           </View>
 
@@ -84,8 +92,8 @@ export default function OrderConfirmationScreen() {
             }
             style={({ pressed }) => [styles.trackBtn, pressed && styles.pressed]}
             accessibilityRole="button"
-            accessibilityLabel="Track order progress">
-            <Text style={styles.trackBtnText}>Track Order Progress</Text>
+            accessibilityLabel="Track Order">
+            <Text style={styles.trackBtnText}>Track Order</Text>
             <AppIcon name="chevronRight" size={16} color="#FAF9F4" />
           </Pressable>
         </View>
@@ -95,6 +103,10 @@ export default function OrderConfirmationScreen() {
           <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>Order ID</Text>
             <Text style={styles.detailMono}>{order.id}</Text>
+          </View>
+          <View style={styles.detailRow}>
+            <Text style={styles.detailLabel}>Status</Text>
+            <Text style={styles.detailValue}>{statusMeta.label}</Text>
           </View>
           <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>Canteen</Text>
@@ -111,7 +123,7 @@ export default function OrderConfirmationScreen() {
             <Text style={styles.detailValue}>
               {order.paymentMethod === 'UPI_PROTOTYPE'
                 ? 'UPI (Prototype — Simulated)'
-                : 'Pay at Counter'}
+                : 'Pay at Counter (Sample)'}
             </Text>
           </View>
           <View style={styles.detailRow}>
@@ -137,7 +149,7 @@ export default function OrderConfirmationScreen() {
                 {item.quantity} × {item.name}
               </Text>
               <Text style={styles.itemTotal}>
-                {formatRupeesFromPaise(item.lineTotalPaise)}
+                {formatPaiseToInr(item.lineTotalPaise)}
               </Text>
             </View>
           ))}
@@ -147,7 +159,7 @@ export default function OrderConfirmationScreen() {
           <View style={styles.itemRow}>
             <Text style={styles.amountTotalLabel}>Order amount (sample)</Text>
             <Text style={styles.amountTotalValue}>
-              {formatRupeesFromPaise(order.totalPaise)}
+              {formatPaiseToInr(order.totalPaise)}
             </Text>
           </View>
         </View>
@@ -167,8 +179,8 @@ export default function OrderConfirmationScreen() {
           onPress={() => router.replace('/(tabs)/orders')}
           style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
           accessibilityRole="button"
-          accessibilityLabel="View My Orders">
-          <Text style={styles.primaryBtnText}>View My Orders</Text>
+          accessibilityLabel="View Orders">
+          <Text style={styles.primaryBtnText}>View Orders</Text>
         </Pressable>
 
         <Pressable
@@ -224,6 +236,23 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: 18,
     gap: 14,
+  },
+  prototypeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: ColorTokens.surface.cardElevated,
+    borderWidth: 1,
+    borderColor: ColorTokens.surface.divider,
+    borderRadius: Radii.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  prototypeBannerText: {
+    flex: 1,
+    color: ColorTokens.brand.textPrimary,
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   tokenCard: {
     backgroundColor: ColorTokens.brand.accentSoft,

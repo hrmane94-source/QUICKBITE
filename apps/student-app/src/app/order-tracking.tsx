@@ -1,26 +1,47 @@
 import {
+  canCancelOrder,
+  canRejectOrder,
+  formatPaiseToInr,
+  isTerminalOrderStatus,
   ORDER_NEXT_STATUS,
+  ORDER_PROGRESS_STATUSES,
   ORDER_STATUS_META,
-  PROTOTYPE_ORDER_STATUSES,
 } from '@quickbite/shared';
 import { router, useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ColorTokens, Fonts, Radii } from '@/constants/theme';
-import { formatRupeesFromPaise } from '@/data/sample-catalog';
 import { useCart } from '@/state/cart-context';
+
+const STUDENT_CANCEL_REASON = 'Cancelled by student before preparation started';
+const PROTOTYPE_REJECT_REASON = 'Rejected in prototype (item unavailable)';
 
 export default function OrderTrackingScreen() {
   const { orderId } = useLocalSearchParams<{ orderId?: string }>();
   const insets = useSafeAreaInsets();
-  const { getOrderById, orders, advanceOrderSimulation } = useCart();
+  const {
+    getOrderById,
+    orders,
+    advanceOrder,
+    cancelOrder,
+    simulateOrderRejection,
+  } = useCart();
 
   const [simMessage, setSimMessage] = useState<string | null>(null);
 
-  const order = (orderId ? getOrderById(orderId) : undefined) ?? orders[0];
+  const order = orderId ? getOrderById(orderId) : orders[0];
 
   if (!order) {
     return (
@@ -33,11 +54,13 @@ export default function OrderTrackingScreen() {
         <AppIcon name="receipt" size={34} color={ColorTokens.brand.primary} />
         <Text style={styles.emptyTitle}>Order not found</Text>
         <Text style={styles.emptySub}>
-          Sample orders exist in current session memory only.
+          Sample orders exist in current session memory only and are not persisted across restarts.
         </Text>
         <Pressable
           onPress={() => router.replace('/(tabs)/orders')}
-          style={({ pressed }) => [styles.primaryBtn, styles.emptyBtn, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.primaryBtn, styles.emptyBtn, pressed && styles.pressed]}
+          accessibilityRole="button"
+          accessibilityLabel="Back to Orders">
           <Text style={styles.primaryBtnText}>Back to Orders</Text>
         </Pressable>
       </View>
@@ -49,9 +72,52 @@ export default function OrderTrackingScreen() {
   const nextMeta = nextStatus ? ORDER_STATUS_META[nextStatus] : null;
   const isReady = order.status === 'READY_FOR_PICKUP';
   const isCompleted = order.status === 'COMPLETED';
+  const isCancelled = order.status === 'CANCELLED';
+  const isRejected = order.status === 'REJECTED';
+  const isCancelledOrRejected = isCancelled || isRejected;
+  const isTerminal = isTerminalOrderStatus(order.status);
+  const canStudentCancel = canCancelOrder(order.status);
+  const canCanteenReject = canRejectOrder(order.status);
 
-  const handleSimulateNext = () => {
-    const res = advanceOrderSimulation(order.id);
+  const performCancel = () => {
+    const res = cancelOrder(order.id, STUDENT_CANCEL_REASON);
+    if (res.ok) {
+      setSimMessage('Order cancelled in session memory.');
+    } else if (res.reason) {
+      setSimMessage(res.reason);
+    }
+  };
+
+  const handleCancelOrderPress = () => {
+    if (!canStudentCancel) return;
+
+    const confirmTitle = 'Cancel sample order?';
+    const confirmMessage =
+      'In-memory prototype only — cancellation is not synced with a live canteen.';
+
+    if (Platform.OS === 'web') {
+      const confirmed =
+        typeof window !== 'undefined' && typeof window.confirm === 'function'
+          ? window.confirm(`${confirmTitle}\n\n${confirmMessage}`)
+          : true;
+      if (confirmed) {
+        performCancel();
+      }
+      return;
+    }
+
+    Alert.alert(confirmTitle, confirmMessage, [
+      { text: 'Keep Order', style: 'cancel' },
+      {
+        text: 'Cancel Order',
+        style: 'destructive',
+        onPress: performCancel,
+      },
+    ]);
+  };
+
+  const handleAdvanceOrder = () => {
+    const res = advanceOrder(order.id);
     if (res.ok && res.nextStatus) {
       setSimMessage(
         `Simulated status updated to "${ORDER_STATUS_META[res.nextStatus].label}".`
@@ -61,8 +127,24 @@ export default function OrderTrackingScreen() {
     }
   };
 
+  const handleSimulateReject = () => {
+    const res = simulateOrderRejection(order.id, PROTOTYPE_REJECT_REASON);
+    if (res.ok) {
+      setSimMessage('Order marked as Rejected in prototype simulation.');
+    } else if (res.reason) {
+      setSimMessage(res.reason);
+    }
+  };
+
+  const terminalReason = isCancelled
+    ? order.cancellationReason
+    : isRejected
+      ? order.rejectionReason
+      : undefined;
+
   return (
     <View style={[styles.screen, { paddingTop: Math.max(insets.top + 8, 18) }]}>
+      <StatusBar style="dark" />
       {/* Top Bar */}
       <View style={styles.topBar}>
         <Pressable
@@ -93,28 +175,36 @@ export default function OrderTrackingScreen() {
             styles.tokenCard,
             isReady && styles.tokenCardReady,
             isCompleted && styles.tokenCardCompleted,
+            isCancelledOrRejected && styles.tokenCardClosed,
           ]}>
           <View style={styles.tokenHeaderRow}>
             <Text
               style={[
                 styles.tokenLabel,
                 (isReady || isCompleted) && styles.tokenLabelInverse,
+                isCancelledOrRejected && styles.tokenLabelClosed,
               ]}>
               {isReady
                 ? 'READY AT PICKUP COUNTER'
                 : isCompleted
                   ? 'ORDER COLLECTED'
-                  : 'DIGITAL PICKUP TOKEN'}
+                  : isCancelled
+                    ? 'ORDER CANCELLED'
+                    : isRejected
+                      ? 'ORDER REJECTED'
+                      : 'DIGITAL PICKUP TOKEN'}
             </Text>
             <View
               style={[
                 styles.statusPill,
                 (isReady || isCompleted) && styles.statusPillMint,
+                isCancelledOrRejected && styles.statusPillClosed,
               ]}>
               <Text
                 style={[
                   styles.statusPillText,
                   (isReady || isCompleted) && styles.statusPillTextDark,
+                  isCancelledOrRejected && styles.statusPillTextClosed,
                 ]}>
                 {currentMeta.label}
               </Text>
@@ -126,6 +216,7 @@ export default function OrderTrackingScreen() {
               styles.tokenValue,
               isReady && styles.tokenValueReady,
               isCompleted && styles.tokenValueCompleted,
+              isCancelledOrRejected && styles.tokenValueClosed,
             ]}>
             {order.pickupToken}
           </Text>
@@ -134,11 +225,12 @@ export default function OrderTrackingScreen() {
             style={[
               styles.statusDescription,
               (isReady || isCompleted) && styles.statusDescriptionInverse,
+              isCancelledOrRejected && styles.statusDescriptionClosed,
             ]}>
             {currentMeta.description}
           </Text>
 
-          {!isCompleted && (
+          {!isTerminal && (
             <View style={styles.canteenMetaPill}>
               <AppIcon name="clock" size={14} color={ColorTokens.brand.primary} />
               <Text style={styles.canteenMetaText}>
@@ -157,101 +249,184 @@ export default function OrderTrackingScreen() {
           )}
         </View>
 
-        {/* Visual Vertical Progress Timeline */}
-        <View style={styles.sectionCard}>
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>Order Progress</Text>
-            <Text style={styles.updatedAtText}>
-              Updated {order.statusUpdatedAtLabel}
+        {/* Dedicated Terminal Status Banner for CANCELLED / REJECTED OR 5-stage Stepper */}
+        {isCancelledOrRejected ? (
+          <View style={styles.terminalBannerCard} accessibilityRole="alert">
+            <View style={styles.terminalBannerHeader}>
+              <View style={styles.terminalIconCircle}>
+                <AppIcon name="error" size={20} color="#991B1B" />
+              </View>
+              <View style={styles.terminalHeaderText}>
+                <Text style={styles.terminalBannerTitle}>
+                  {currentMeta.label}
+                </Text>
+                <Text style={styles.terminalBannerTimestamp}>
+                  Updated {order.statusUpdatedAtLabel}
+                </Text>
+              </View>
+            </View>
+
+            <Text style={styles.terminalBannerDesc}>
+              {currentMeta.description}
             </Text>
+
+            {terminalReason ? (
+              <View style={styles.terminalReasonBox}>
+                <Text style={styles.terminalReasonLabel}>Reason</Text>
+                <Text style={styles.terminalReasonText}>{terminalReason}</Text>
+              </View>
+            ) : null}
           </View>
+        ) : (
+          <View style={styles.sectionCard}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionTitle}>Order Progress</Text>
+              <Text style={styles.updatedAtText}>
+                Updated {order.statusUpdatedAtLabel}
+              </Text>
+            </View>
 
-          <View style={styles.timeline}>
-            {PROTOTYPE_ORDER_STATUSES.map((stage, idx) => {
-              const stageMeta = ORDER_STATUS_META[stage];
-              const isStageCompleted =
-                stageMeta.stepIndex < currentMeta.stepIndex ||
-                (isCompleted && stage === 'COMPLETED');
-              const isStageCurrent =
-                stageMeta.stepIndex === currentMeta.stepIndex && !isCompleted;
-              const isLast = idx === PROTOTYPE_ORDER_STATUSES.length - 1;
+            <View style={styles.timeline}>
+              {ORDER_PROGRESS_STATUSES.map((stage, idx) => {
+                const stageMeta = ORDER_STATUS_META[stage];
+                const isStageCompleted =
+                  stageMeta.stepIndex < currentMeta.stepIndex ||
+                  (isCompleted && stage === 'COMPLETED');
+                const isStageCurrent =
+                  stageMeta.stepIndex === currentMeta.stepIndex && !isCompleted;
+                const isLast = idx === ORDER_PROGRESS_STATUSES.length - 1;
 
-              return (
-                <View key={stage} style={styles.timelineRow}>
-                  <View style={styles.timelineRail}>
-                    <View
-                      style={[
-                        styles.stageDot,
-                        isStageCompleted && styles.stageDotCompleted,
-                        isStageCurrent && styles.stageDotCurrent,
-                      ]}>
-                      {isStageCompleted ? (
-                        <Text style={styles.stageCheck}>✓</Text>
-                      ) : isStageCurrent ? (
-                        <View style={styles.stagePulseInner} />
-                      ) : null}
-                    </View>
-                    {!isLast && (
+                return (
+                  <View key={stage} style={styles.timelineRow}>
+                    <View style={styles.timelineRail}>
                       <View
                         style={[
-                          styles.stageLine,
-                          isStageCompleted && styles.stageLineCompleted,
-                        ]}
-                      />
-                    )}
-                  </View>
-
-                  <View style={styles.timelineContent}>
-                    <View style={styles.stageTitleRow}>
-                      <Text
-                        style={[
-                          styles.stageTitle,
-                          (isStageCompleted || isStageCurrent) &&
-                            styles.stageTitleActive,
+                          styles.stageDot,
+                          isStageCompleted && styles.stageDotCompleted,
+                          isStageCurrent && styles.stageDotCurrent,
                         ]}>
-                        {stageMeta.label}
-                      </Text>
-                      {isStageCurrent && (
-                        <View style={styles.currentTag}>
-                          <Text style={styles.currentTagText}>Current</Text>
-                        </View>
+                        {isStageCompleted ? (
+                          <Text style={styles.stageCheck}>✓</Text>
+                        ) : isStageCurrent ? (
+                          <View style={styles.stagePulseInner} />
+                        ) : null}
+                      </View>
+                      {!isLast && (
+                        <View
+                          style={[
+                            styles.stageLine,
+                            isStageCompleted && styles.stageLineCompleted,
+                          ]}
+                        />
                       )}
                     </View>
-                    <Text style={styles.stageDesc}>{stageMeta.description}</Text>
+
+                    <View style={styles.timelineContent}>
+                      <View style={styles.stageTitleRow}>
+                        <Text
+                          style={[
+                            styles.stageTitle,
+                            (isStageCompleted || isStageCurrent) &&
+                              styles.stageTitleActive,
+                          ]}>
+                          {stageMeta.label}
+                        </Text>
+                        {isStageCurrent && (
+                          <View style={styles.currentTag}>
+                            <Text style={styles.currentTagText}>Current</Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={styles.stageDesc}>{stageMeta.description}</Text>
+                    </View>
                   </View>
-                </View>
-              );
-            })}
+                );
+              })}
+            </View>
           </View>
+        )}
+
+        {/* Student Cancel Order Section */}
+        <View style={styles.sectionCard}>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionTitle}>Student Order Controls</Text>
+            <Text style={styles.updatedAtText}>In-memory prototype</Text>
+          </View>
+
+          {canStudentCancel ? (
+            <>
+              <Text style={styles.cancelHelpText}>
+                You may cancel this order while it is still awaiting acceptance or before kitchen preparation starts.
+              </Text>
+              <Pressable
+                onPress={handleCancelOrderPress}
+                style={({ pressed }) => [styles.cancelBtn, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel Order">
+                <Text style={styles.cancelBtnText}>Cancel Order</Text>
+              </Pressable>
+            </>
+          ) : !isTerminal ? (
+            <View style={styles.lockedNoticeBox}>
+              <AppIcon name="lock" size={16} color={ColorTokens.text.secondary} />
+              <Text style={styles.lockedNoticeText}>
+                Cannot cancel once kitchen preparation has started
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.lockedNoticeBox}>
+              <AppIcon name="lock" size={16} color={ColorTokens.text.secondary} />
+              <Text style={styles.lockedNoticeText}>
+                Terminal State Reached — cancellation and lifecycle changes are locked.
+              </Text>
+            </View>
+          )}
         </View>
 
-        {/* Controlled Prototype Simulation Panel */}
+        {/* Prototype Lifecycle Simulation Section */}
         <View style={styles.simCard}>
           <View style={styles.simHeaderRow}>
             <View style={styles.simBadge}>
-              <Text style={styles.simBadgeText}>PROTOTYPE SIMULATION</Text>
+              <Text style={styles.simBadgeText}>PROTOTYPE LIFECYCLE SIMULATION</Text>
             </View>
-            <Text style={styles.simSubLabel}>Student preview only</Text>
+            <Text style={styles.simSubLabel}>Not synced with live canteen</Text>
           </View>
 
           <Text style={styles.simHelp}>
-            Advance this sample order manually to preview how tracking updates. Orders are not connected to the Business Dashboard or auto-completed.
+            In-memory prototype — order stages are simulated locally and not synced with a live canteen or Business Dashboard.
           </Text>
 
-          {nextMeta ? (
-            <Pressable
-              onPress={handleSimulateNext}
-              style={({ pressed }) => [styles.simBtn, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel={`Simulate next stage ${nextMeta.label}`}>
-              <Text style={styles.simBtnText}>
-                Simulate Next Stage: {nextMeta.label}
-              </Text>
-            </Pressable>
+          {!isTerminal && nextMeta ? (
+            <View style={styles.simActionsCol}>
+              <Pressable
+                onPress={handleAdvanceOrder}
+                style={({ pressed }) => [styles.simBtn, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel={`Advance to ${nextMeta.label}`}>
+                <Text style={styles.simBtnText}>
+                  Advance to {nextMeta.label}
+                </Text>
+              </Pressable>
+
+              {canCanteenReject && (
+                <Pressable
+                  onPress={handleSimulateReject}
+                  style={({ pressed }) => [
+                    styles.rejectSimBtn,
+                    pressed && styles.pressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Simulate Canteen Rejection">
+                  <Text style={styles.rejectSimBtnText}>
+                    Simulate Canteen Rejection
+                  </Text>
+                </Pressable>
+              )}
+            </View>
           ) : (
             <View style={styles.simCompletedBox}>
               <Text style={styles.simCompletedText}>
-                Order lifecycle complete — completed orders cannot progress further.
+                Terminal State Reached ({currentMeta.label}) — all progression and cancellation controls are locked.
               </Text>
             </View>
           )}
@@ -294,7 +469,7 @@ export default function OrderTrackingScreen() {
                 {item.quantity} × {item.name}
               </Text>
               <Text style={styles.itemPrice}>
-                {formatRupeesFromPaise(item.lineTotalPaise)}
+                {formatPaiseToInr(item.lineTotalPaise)}
               </Text>
             </View>
           ))}
@@ -304,7 +479,7 @@ export default function OrderTrackingScreen() {
           <View style={styles.itemRow}>
             <Text style={styles.totalLabel}>Total paid / payable (sample)</Text>
             <Text style={styles.totalValue}>
-              {formatRupeesFromPaise(order.totalPaise)}
+              {formatPaiseToInr(order.totalPaise)}
             </Text>
           </View>
         </View>
@@ -376,6 +551,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#133C3A',
     borderColor: ColorTokens.brand.accent,
   },
+  tokenCardClosed: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FCA5A5',
+  },
   tokenHeaderRow: {
     width: '100%',
     flexDirection: 'row',
@@ -391,6 +570,9 @@ const styles = StyleSheet.create({
   tokenLabelInverse: {
     color: ColorTokens.brand.accent,
   },
+  tokenLabelClosed: {
+    color: '#991B1B',
+  },
   statusPill: {
     backgroundColor: ColorTokens.brand.primary,
     paddingHorizontal: 10,
@@ -400,6 +582,9 @@ const styles = StyleSheet.create({
   statusPillMint: {
     backgroundColor: ColorTokens.brand.accent,
   },
+  statusPillClosed: {
+    backgroundColor: '#991B1B',
+  },
   statusPillText: {
     color: ColorTokens.brand.accent,
     fontSize: 11,
@@ -407,6 +592,9 @@ const styles = StyleSheet.create({
   },
   statusPillTextDark: {
     color: ColorTokens.brand.primary,
+  },
+  statusPillTextClosed: {
+    color: '#FAF9F4',
   },
   tokenValue: {
     color: ColorTokens.brand.primary,
@@ -424,6 +612,11 @@ const styles = StyleSheet.create({
     color: '#FAF9F4',
     fontSize: 40,
   },
+  tokenValueClosed: {
+    color: '#7F1D1D',
+    fontSize: 36,
+    textDecorationLine: 'line-through',
+  },
   statusDescription: {
     color: ColorTokens.brand.primary,
     fontSize: 14,
@@ -432,6 +625,9 @@ const styles = StyleSheet.create({
   },
   statusDescriptionInverse: {
     color: '#FAF9F4',
+  },
+  statusDescriptionClosed: {
+    color: '#991B1B',
   },
   canteenMetaPill: {
     flexDirection: 'row',
@@ -462,6 +658,66 @@ const styles = StyleSheet.create({
     color: ColorTokens.brand.primary,
     fontSize: 12.5,
     fontWeight: '700',
+  },
+  terminalBannerCard: {
+    backgroundColor: '#FEF2F2',
+    borderRadius: Radii.lg,
+    borderWidth: 1.5,
+    borderColor: '#FCA5A5',
+    padding: 16,
+    gap: 10,
+  },
+  terminalBannerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  terminalIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FEE2E2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  terminalHeaderText: {
+    flex: 1,
+  },
+  terminalBannerTitle: {
+    color: '#991B1B',
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  terminalBannerTimestamp: {
+    color: '#B91C1C',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  terminalBannerDesc: {
+    color: '#7F1D1D',
+    fontSize: 13.5,
+    lineHeight: 19,
+    fontWeight: '500',
+  },
+  terminalReasonBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    padding: 10,
+    gap: 2,
+  },
+  terminalReasonLabel: {
+    color: '#991B1B',
+    fontSize: 11,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  terminalReasonText: {
+    color: ColorTokens.brand.textPrimary,
+    fontSize: 13,
+    fontWeight: '600',
   },
   sectionCard: {
     backgroundColor: ColorTokens.surface.cardLight,
@@ -572,6 +828,39 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 17,
   },
+  cancelHelpText: {
+    color: ColorTokens.text.secondary,
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  cancelBtn: {
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    borderRadius: Radii.md,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  cancelBtnText: {
+    color: '#991B1B',
+    fontSize: 14.5,
+    fontWeight: '800',
+  },
+  lockedNoticeBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: ColorTokens.surface.cardElevated,
+    borderRadius: Radii.md,
+    padding: 11,
+  },
+  lockedNoticeText: {
+    flex: 1,
+    color: ColorTokens.text.secondary,
+    fontSize: 12.5,
+    fontWeight: '600',
+    lineHeight: 17.5,
+  },
   simCard: {
     backgroundColor: ColorTokens.surface.cardElevated,
     borderRadius: Radii.lg,
@@ -582,8 +871,10 @@ const styles = StyleSheet.create({
   },
   simHeaderRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   simBadge: {
     backgroundColor: ColorTokens.brand.primary,
@@ -599,24 +890,41 @@ const styles = StyleSheet.create({
   },
   simSubLabel: {
     color: ColorTokens.text.secondary,
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '600',
+    flexShrink: 1,
   },
   simHelp: {
     color: ColorTokens.text.secondary,
     fontSize: 12.5,
     lineHeight: 17,
   },
+  simActionsCol: {
+    gap: 8,
+    marginTop: 2,
+  },
   simBtn: {
     backgroundColor: ColorTokens.brand.primary,
     borderRadius: Radii.md,
     paddingVertical: 12,
     alignItems: 'center',
-    marginTop: 2,
   },
   simBtnText: {
     color: '#FAF9F4',
     fontSize: 14,
+    fontWeight: '800',
+  },
+  rejectSimBtn: {
+    backgroundColor: ColorTokens.surface.cardLight,
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    borderRadius: Radii.md,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  rejectSimBtnText: {
+    color: '#991B1B',
+    fontSize: 13.5,
     fontWeight: '800',
   },
   simCompletedBox: {

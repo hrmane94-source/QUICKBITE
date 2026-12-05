@@ -427,25 +427,28 @@ Order state management follows a deterministic finite state machine (FSM) enforc
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PLACED: Student checkout & UPI authorization confirmed
+    [*] --> PLACED: Order placed (UPI webhook in S5; simulated in prototype)
     PLACED --> ACCEPTED: Kitchen acknowledges order
-    PLACED --> CANCELLED: Out of stock / Auto-timeout / Refund
-    ACCEPTED --> PREPARING: Kitchen staff taps "Start Cooking"
-    PREPARING --> READY_FOR_PICKUP: Dish prepared; Student notified via haptic/push
-    READY_FOR_PICKUP --> COMPLETED: Token scanned & meal collected
-    ACCEPTED --> CANCELLED: Unexpected disruption / Kitchen cancellation
-    READY_FOR_PICKUP --> CANCELLED: Student uncollected timeout (Edge case)
+    PLACED --> REJECTED: Canteen declines before acceptance (PLACED only)
+    PLACED --> CANCELLED: Student cancels before preparation begins
+    ACCEPTED --> PREPARING: Kitchen staff taps "Start Preparing"
+    ACCEPTED --> CANCELLED: Student cancels before preparation starts
+    PREPARING --> READY_FOR_PICKUP: Dish prepared; Student ready for counter pickup
+    READY_FOR_PICKUP --> COMPLETED: Token verified & meal collected
     COMPLETED --> [*]
     CANCELLED --> [*]
+    REJECTED --> [*]
 ```
 
 ### State Definitions & Trigger Behaviors
-1. **`PLACED`**: Initial state generated upon successful payment webhook callback. Token created with `is_redeemed = false`.
-2. **`ACCEPTED`**: Canteen staff taps "Accept" on KDS. Dynamic preparation timer begins countdown.
-3. **`PREPARING`**: Kitchen designates that the order is actively being assembled/cooked.
-4. **`READY_FOR_PICKUP`**: Chef marks food ready. Triggers real-time notification, haptic pattern on student phone, and mint green screen glow.
-5. **`COMPLETED`**: Canteen counter scans QR code or verifies numeric token. Order is marked archived and immutable.
-6. **`CANCELLED`**: Terminal state initiating automated UPI reversal workflow.
+Shared domain source of truth: `packages/shared/src/order-lifecycle.ts` (`ALL_ORDER_STATUSES`, `ORDER_PROGRESS_STATUSES`, `canCancelOrder`, `canRejectOrder`, `advanceOrderStatus`, `cancelOrderStatus`, `rejectOrderStatus`).
+1. **`PLACED`**: Initial state created on checkout. Eligible for student cancellation or pre-acceptance canteen rejection.
+2. **`ACCEPTED`**: Canteen accepts the order. Still eligible for pre-preparation student cancellation; canteen rejection is locked.
+3. **`PREPARING`**: Kitchen actively prepares the order. Cancellation is locked for students.
+4. **`READY_FOR_PICKUP`**: Meal ready at pickup counter (`pickupToken` highlighted).
+5. **`COMPLETED`**: Terminal state after counter token verification and pickup.
+6. **`CANCELLED`**: Terminal state when cancelled before kitchen preparation starts (`PLACED` or `ACCEPTED`).
+7. **`REJECTED`**: Terminal state when a canteen declines a `PLACED` order before acceptance.
 
 ---
 

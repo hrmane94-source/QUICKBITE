@@ -39,6 +39,8 @@ export interface SampleCanteen extends Canteen {
   estimatedPickupMinutes: number;
   tagline: string;
   isOpen: boolean;
+  operatingHours?: string;
+  closedNotice?: string;
   categories: MenuCategory[];
 }
 
@@ -46,8 +48,14 @@ export interface SampleMenuItem extends MenuItem {
   category: DishCategory;
   isVeg: boolean;
   isPopular?: boolean;
+  unavailableReason?: string;
   visualVariant: FoodVisualVariant;
 }
+
+/**
+ * Upper bound on quantity per menu item in a single sample cart.
+ */
+export const MAX_CART_ITEM_QUANTITY = 10;
 
 /**
  * Sample platform/packaging charge in integer paise.
@@ -97,6 +105,7 @@ export const SAMPLE_CANTEENS: SampleCanteen[] = [
     tagline: 'Quick snacks & hot plates',
     isActive: true,
     isOpen: true,
+    operatingHours: '8:30 AM – 6:30 PM (Sample)',
     categories: MENU_CATEGORIES,
   },
   {
@@ -113,6 +122,21 @@ export const SAMPLE_CANTEENS: SampleCanteen[] = [
     categories: ['All', 'Snacks', 'Beverages'],
   },
   {
+    id: '22222222-2222-4222-8222-222222222204',
+    collegeId: '11111111-1111-4111-8111-111111111101',
+    name: 'Mechanical Wing Tuck Shop',
+    description: 'Afternoon snacks, bun maska, and filter coffee beside the Mechanical Wing.',
+    campusLabel: 'North Campus',
+    locationLabel: 'Mechanical Block • East Arcade',
+    estimatedPickupMinutes: 10,
+    tagline: 'Bakery snacks & coffee',
+    isActive: true,
+    isOpen: false,
+    operatingHours: '9:00 AM – 5:00 PM (Sample)',
+    closedNotice: 'Closed for evening sample schedule — ordering unavailable.',
+    categories: ['All', 'Snacks', 'Beverages'],
+  },
+  {
     id: '22222222-2222-4222-8222-222222222203',
     collegeId: '11111111-1111-4111-8111-111111111102',
     name: 'Quad Café & Meals',
@@ -123,6 +147,7 @@ export const SAMPLE_CANTEENS: SampleCanteen[] = [
     tagline: 'South Indian & lunch bowls',
     isActive: true,
     isOpen: true,
+    operatingHours: '8:00 AM – 7:00 PM (Sample)',
     categories: ['All', 'Breakfast', 'Meals', 'Beverages'],
   },
 ];
@@ -247,6 +272,7 @@ export const SAMPLE_MENU_ITEMS: SampleMenuItem[] = [
     category: 'Snacks',
     pricePaise: 3500,
     isAvailable: false,
+    unavailableReason: 'Sold out for this sample break',
     prepTimeMinutes: 8,
     isVeg: true,
     visualVariant: 'samosa',
@@ -276,6 +302,32 @@ export const SAMPLE_MENU_ITEMS: SampleMenuItem[] = [
     prepTimeMinutes: 3,
     isVeg: true,
     visualVariant: 'chai',
+  },
+  // Mechanical Wing Tuck Shop (Closed sample canteen on North Campus)
+  {
+    id: '33333333-3333-4333-8333-333333333316',
+    canteenId: '22222222-2222-4222-8222-222222222204',
+    name: 'Veg Puff & Chai Combo',
+    description: 'Flaky spiced veg puff paired with hot ginger tea.',
+    category: 'Snacks',
+    pricePaise: 3500,
+    isAvailable: true,
+    prepTimeMinutes: 5,
+    isVeg: true,
+    isPopular: true,
+    visualVariant: 'samosa',
+  },
+  {
+    id: '33333333-3333-4333-8333-333333333317',
+    canteenId: '22222222-2222-4222-8222-222222222204',
+    name: 'Campus Cold Brew',
+    description: 'Chilled black coffee lightly sweetened over ice.',
+    category: 'Beverages',
+    pricePaise: 4500,
+    isAvailable: true,
+    prepTimeMinutes: 4,
+    isVeg: true,
+    visualVariant: 'coffee',
   },
   // Quad Cafe & Meals (Main Block)
   {
@@ -317,6 +369,13 @@ export const SAMPLE_MENU_ITEMS: SampleMenuItem[] = [
     visualVariant: 'coffee',
   },
 ];
+
+export function formatOperatingHours(
+  canteen: Pick<SampleCanteen, 'operatingHours'>
+): string {
+  const trimmed = canteen.operatingHours?.trim();
+  return trimmed ? trimmed : 'Hours unavailable (sample)';
+}
 
 export function formatRupeesFromPaise(paise: number): string {
   const safePaise = Math.trunc(paise);

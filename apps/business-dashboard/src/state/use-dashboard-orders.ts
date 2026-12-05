@@ -101,7 +101,7 @@ export function matchesFilterTab(
     case 'ALL':
       return true;
     case 'NEW':
-      return status === 'CONFIRMED';
+      return status === 'PLACED';
     case 'PREPARING':
       return status === 'ACCEPTED' || status === 'PREPARING';
     case 'READY':
@@ -121,7 +121,7 @@ export function useDashboardOrders() {
     let completedCount = 0;
 
     for (const order of state.orders) {
-      if (order.status === 'CONFIRMED') confirmedCount += 1;
+      if (order.status === 'PLACED') confirmedCount += 1;
       else if (order.status === 'ACCEPTED' || order.status === 'PREPARING') {
         preparingCount += 1;
       } else if (order.status === 'READY_FOR_PICKUP') readyCount += 1;

@@ -1,7 +1,9 @@
 import { router } from 'expo-router';
 import { memo, useCallback, useMemo, useState } from 'react';
 import {
+  Alert,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,11 +17,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '@/components/app-icon';
 import { FloatingCartBar } from '@/components/floating-cart-bar';
 import { CanteenBanner, FoodThumbnail } from '@/components/food-thumbnail';
-import { ColorTokens, Radii } from '@/constants/theme';
+import { ColorTokens, MaxContentWidth, Radii } from '@/constants/theme';
 import {
+  formatOperatingHours,
   formatRupeesFromPaise,
   getActiveCampuses,
   getCampusById,
+  getCanteenById,
   getCanteensForCampus,
   SAMPLE_MENU_ITEMS,
   type SampleMenuItem,
@@ -30,59 +34,87 @@ interface PopularDishCardProps {
   dish: SampleMenuItem;
   qty: number;
   cardWidth: number;
+  isCanteenClosed: boolean;
   onOpenCanteen: (canteenId: string) => void;
   onAddDish: (dish: SampleMenuItem) => void;
+  onBlockedPress: (dish: SampleMenuItem) => void;
 }
 
 const PopularDishCard = memo(function PopularDishCard({
   dish,
   qty,
   cardWidth,
+  isCanteenClosed,
   onOpenCanteen,
   onAddDish,
+  onBlockedPress,
 }: PopularDishCardProps) {
   const imageWidth = cardWidth - 16;
   const imageHeight = Math.round(imageWidth * 0.78);
+  const isBlocked = isCanteenClosed || !dish.isAvailable;
+  const blockedLabel = isCanteenClosed ? 'Closed' : 'Unavailable';
 
   return (
     <Pressable
       onPress={() => onOpenCanteen(dish.canteenId)}
       style={({ pressed }) => [
         styles.dishCard,
+        isBlocked && styles.dishCardMuted,
         { width: cardWidth },
         pressed && styles.cardPressed,
       ]}
       accessibilityRole="button"
-      accessibilityLabel={`${dish.name}, ${formatRupeesFromPaise(dish.pricePaise)}`}>
+      accessibilityLabel={`${dish.name}, ${formatRupeesFromPaise(dish.pricePaise)}${
+        isBlocked ? `, ${blockedLabel}` : ''
+      }`}>
       <FoodThumbnail
         variant={dish.visualVariant}
         isVeg={dish.isVeg}
         width={imageWidth}
         height={imageHeight}
         borderRadius={12}
+        muted={isBlocked}
       />
       <View style={styles.dishBody}>
-        <Text style={styles.dishName} numberOfLines={1}>
+        <Text
+          style={[styles.dishName, isBlocked && styles.dishNameMuted]}
+          numberOfLines={1}>
           {dish.name}
         </Text>
         <View style={styles.dishBottomRow}>
-          <Text style={styles.dishPrice}>{formatRupeesFromPaise(dish.pricePaise)}</Text>
-          <Pressable
-            onPress={() => onAddDish(dish)}
-            hitSlop={6}
-            style={({ pressed }) => [
-              styles.quickAddBtn,
-              qty > 0 && styles.quickAddBtnActive,
-              pressed && styles.pressed,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel={`Add ${dish.name} to cart`}>
-            {qty > 0 ? (
-              <Text style={styles.quickAddCount}>{qty}</Text>
-            ) : (
-              <AppIcon name="add" size={18} color={ColorTokens.brand.primary} />
-            )}
-          </Pressable>
+          <Text style={[styles.dishPrice, isBlocked && styles.dishNameMuted]}>
+            {formatRupeesFromPaise(dish.pricePaise)}
+          </Text>
+          {isBlocked ? (
+            <Pressable
+              onPress={() => onBlockedPress(dish)}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.blockedDishBtn,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`${dish.name} is ${blockedLabel}. Tap for details.`}>
+              <Text style={styles.blockedDishBtnText}>{blockedLabel}</Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => onAddDish(dish)}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.quickAddBtn,
+                qty > 0 && styles.quickAddBtnActive,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`Add ${dish.name} to cart`}>
+              {qty > 0 ? (
+                <Text style={styles.quickAddCount}>{qty}</Text>
+              ) : (
+                <AppIcon name="add" size={18} color={ColorTokens.brand.primary} />
+              )}
+            </Pressable>
+          )}
         </View>
       </View>
     </Pressable>
@@ -103,9 +135,10 @@ export default function HomeScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [campusModalVisible, setCampusModalVisible] = useState(false);
   const [showSampleNotice, setShowSampleNotice] = useState(false);
+  const [blockedFeedback, setBlockedFeedback] = useState<string | null>(null);
 
   const popularCardWidth = useMemo(
-    () => Math.min(172, Math.max(146, Math.round((windowWidth - 36 - 12) * 0.45))),
+    () => Math.min(172, Math.max(146, Math.round((Math.min(windowWidth, MaxContentWidth) - 36 - 12) * 0.45))),
     [windowWidth]
   );
 
@@ -113,6 +146,11 @@ export default function HomeScreen() {
   const campusCanteens = useMemo(
     () => getCanteensForCampus(selectedCampusId),
     [selectedCampusId]
+  );
+
+  const campusCanteenMap = useMemo(
+    () => new Map(campusCanteens.map((c) => [c.id, c])),
+    [campusCanteens]
   );
 
   const campusCanteenIds = useMemo(
@@ -154,9 +192,59 @@ export default function HomeScreen() {
 
   const featuredCanteen = filteredCanteens[0];
   const secondaryCanteens = filteredCanteens.slice(1);
+  const hasZeroSearchResults =
+    trimmedQuery.length > 0 &&
+    filteredCanteens.length === 0 &&
+    popularDishes.length === 0;
 
   const handleOpenCanteen = useCallback((canteenId: string) => {
     router.push(`/canteen/${canteenId}`);
+  }, []);
+
+  const handleBlockedDishPress = useCallback((dish: SampleMenuItem) => {
+    const canteen = getCanteenById(dish.canteenId);
+    const isCanteenClosed = canteen ? !canteen.isOpen : false;
+
+    const title = isCanteenClosed
+      ? `${canteen?.name ?? 'Canteen'} is closed`
+      : `${dish.name} is unavailable`;
+
+    const message = isCanteenClosed
+      ? (canteen?.closedNotice ??
+        `${canteen?.name ?? 'This canteen'} is currently closed (${formatOperatingHours(
+          canteen ?? {}
+        )}). Ordering is disabled.`)
+      : (dish.unavailableReason ??
+        `${dish.name} is currently unavailable in this sample menu.`);
+
+    setBlockedFeedback(`${title}: ${message}`);
+
+    if (Platform.OS !== 'web') {
+      Alert.alert(title, message, [
+        {
+          text: 'View menu',
+          onPress: () => handleOpenCanteen(dish.canteenId),
+        },
+        { text: 'OK', style: 'cancel' },
+      ]);
+    }
+  }, [handleOpenCanteen]);
+
+  const handleAddPopularDish = useCallback(
+    (dish: SampleMenuItem) => {
+      const canteen = campusCanteenMap.get(dish.canteenId) ?? getCanteenById(dish.canteenId);
+      if ((canteen && !canteen.isOpen) || !dish.isAvailable) {
+        handleBlockedDishPress(dish);
+        return;
+      }
+      setBlockedFeedback(null);
+      addItem(dish);
+    },
+    [addItem, campusCanteenMap, handleBlockedDishPress]
+  );
+
+  const handleClearSearch = useCallback(() => {
+    setSearchQuery('');
   }, []);
 
   return (
@@ -253,104 +341,295 @@ export default function HomeScreen() {
           />
           {searchQuery.length > 0 && (
             <Pressable
-              onPress={() => setSearchQuery('')}
+              onPress={handleClearSearch}
               hitSlop={8}
+              style={({ pressed }) => [styles.clearSearchBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
               accessibilityLabel="Clear search">
-              <AppIcon name="close" size={18} color={ColorTokens.text.secondary} />
+              <AppIcon name="close" size={16} color={ColorTokens.text.secondary} />
             </Pressable>
           )}
         </View>
 
-        {/* Featured Canteen Card */}
-        {featuredCanteen ? (
-          <Pressable
-            onPress={() => handleOpenCanteen(featuredCanteen.id)}
-            style={({ pressed }) => [styles.featuredCard, pressed && styles.cardPressed]}
-            accessibilityRole="button"
-            accessibilityLabel={`Open ${featuredCanteen.name} menu`}>
-            <CanteenBanner
-              subtitle={`${featuredCanteen.campusLabel} • Sample Kitchen`}
-              height={152}
-              showBadge
-            />
-            <View style={styles.featuredFooter}>
-              <View style={styles.featuredInfo}>
-                <Text style={styles.featuredName}>{featuredCanteen.name}</Text>
-                <View style={styles.pickupPill}>
-                  <AppIcon name="clock" size={13} color={ColorTokens.brand.primary} />
-                  <Text style={styles.pickupPillText}>
-                    ~{featuredCanteen.estimatedPickupMinutes} min est. pickup
-                  </Text>
-                </View>
-              </View>
-              <AppIcon name="chevronRight" size={22} color="#FAF9F4" />
+        {hasZeroSearchResults ? (
+          <View style={styles.emptySearchBox}>
+            <View style={styles.emptySearchIconCircle}>
+              <AppIcon name="search" size={22} color={ColorTokens.brand.primary} />
             </View>
-          </Pressable>
-        ) : (
-          <View style={styles.emptySearchBox}>
-            <Text style={styles.emptySearchTitle}>No matching canteens</Text>
+            <Text style={styles.emptySearchTitle}>No matching canteens or dishes</Text>
             <Text style={styles.emptySearchSub}>
-              Try clearing your search or switching campus.
+              No sample results in {selectedCampus.shortLabel} for “{searchQuery.trim()}”.
             </Text>
+            <Pressable
+              onPress={handleClearSearch}
+              style={({ pressed }) => [styles.emptyClearBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search">
+              <Text style={styles.emptyClearBtnText}>Clear search</Text>
+            </Pressable>
           </View>
-        )}
-
-        {/* Secondary Campus Canteens */}
-        {secondaryCanteens.length > 0 && (
-          <View style={styles.secondaryList}>
-            {secondaryCanteens.map((canteen) => (
-              <Pressable
-                key={canteen.id}
-                onPress={() => handleOpenCanteen(canteen.id)}
-                style={({ pressed }) => [styles.secondaryCard, pressed && styles.cardPressed]}>
-                <View style={styles.secondaryLeft}>
-                  <View style={styles.secondaryIconBox}>
-                    <AppIcon name="storefront" size={20} color={ColorTokens.brand.primary} />
-                  </View>
-                  <View style={styles.secondaryTextWrap}>
-                    <Text style={styles.secondaryName}>{canteen.name}</Text>
-                    <Text style={styles.secondarySub} numberOfLines={1}>
-                      {canteen.tagline} • ~{canteen.estimatedPickupMinutes} min est.
-                    </Text>
-                  </View>
-                </View>
-                <AppIcon name="chevronRight" size={20} color={ColorTokens.brand.primary} />
-              </Pressable>
-            ))}
-          </View>
-        )}
-
-        {/* Popular Near You */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>
-            {trimmedQuery ? 'Matching dishes' : 'Popular near you'}
-          </Text>
-          <Text style={styles.sectionHint}>Quick add</Text>
-        </View>
-
-        {popularDishes.length > 0 ? (
-          <ScrollView
-            horizontal
-            nestedScrollEnabled
-            decelerationRate="fast"
-            showsHorizontalScrollIndicator={false}
-            style={styles.popularScroll}
-            contentContainerStyle={styles.popularRow}>
-            {popularDishes.map((dish) => (
-              <PopularDishCard
-                key={dish.id}
-                dish={dish}
-                qty={getItemQuantity(dish.id)}
-                cardWidth={popularCardWidth}
-                onOpenCanteen={handleOpenCanteen}
-                onAddDish={addItem}
-              />
-            ))}
-          </ScrollView>
         ) : (
-          <View style={styles.emptySearchBox}>
-            <Text style={styles.emptySearchSub}>No sample dishes match “{searchQuery}”.</Text>
-          </View>
+          <>
+            {/* Featured Canteen Card */}
+            {featuredCanteen ? (
+              <Pressable
+                onPress={() => handleOpenCanteen(featuredCanteen.id)}
+                style={({ pressed }) => [
+                  styles.featuredCard,
+                  !featuredCanteen.isOpen && styles.featuredCardClosed,
+                  pressed && styles.cardPressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${featuredCanteen.name} menu (${
+                  featuredCanteen.isOpen ? 'Open' : 'Closed'
+                })`}>
+                <CanteenBanner
+                  subtitle={`${featuredCanteen.campusLabel} • Sample Kitchen`}
+                  height={152}
+                  showBadge
+                />
+                <View
+                  style={[
+                    styles.featuredFooter,
+                    !featuredCanteen.isOpen && styles.featuredFooterClosed,
+                  ]}>
+                  <View style={styles.featuredInfo}>
+                    <View style={styles.featuredTitleRow}>
+                      <Text style={styles.featuredName} numberOfLines={1}>
+                        {featuredCanteen.name}
+                      </Text>
+                      <View
+                        style={[
+                          styles.statusPillOnDark,
+                          featuredCanteen.isOpen
+                            ? styles.statusPillOpen
+                            : styles.statusPillClosed,
+                        ]}>
+                        <View
+                          style={[
+                            styles.statusDot,
+                            {
+                              backgroundColor: featuredCanteen.isOpen
+                                ? ColorTokens.feedback.success
+                                : ColorTokens.brand.highlightDeep,
+                            },
+                          ]}
+                        />
+                        <Text
+                          style={[
+                            styles.statusPillText,
+                            featuredCanteen.isOpen
+                              ? styles.statusPillTextOpen
+                              : styles.statusPillTextClosed,
+                          ]}>
+                          {featuredCanteen.isOpen ? 'Open' : 'Closed'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.featuredMetaRow}>
+                      {featuredCanteen.isOpen && (
+                        <View style={styles.pickupPill}>
+                          <AppIcon name="clock" size={13} color={ColorTokens.brand.primary} />
+                          <Text style={styles.pickupPillText}>
+                            ~{featuredCanteen.estimatedPickupMinutes} min est. pickup
+                          </Text>
+                        </View>
+                      )}
+                      <Text style={styles.featuredHoursText} numberOfLines={1}>
+                        Sample hours: {formatOperatingHours(featuredCanteen)}
+                      </Text>
+                    </View>
+
+                    {!featuredCanteen.isOpen && (
+                      <Text style={styles.featuredClosedNotice} numberOfLines={2}>
+                        {featuredCanteen.closedNotice ??
+                          'Closed in sample schedule — menu is read-only.'}
+                      </Text>
+                    )}
+                  </View>
+                  <AppIcon name="chevronRight" size={22} color="#FAF9F4" />
+                </View>
+              </Pressable>
+            ) : (
+              <View style={styles.emptySearchBox}>
+                <Text style={styles.emptySearchTitle}>No matching canteens or dishes</Text>
+                <Text style={styles.emptySearchSub}>
+                  Try clearing your search or switching campus.
+                </Text>
+                {trimmedQuery.length > 0 && (
+                  <Pressable
+                    onPress={handleClearSearch}
+                    style={({ pressed }) => [styles.emptyClearBtn, pressed && styles.pressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear search">
+                    <Text style={styles.emptyClearBtnText}>Clear search</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
+
+            {/* Secondary Campus Canteens */}
+            {secondaryCanteens.length > 0 && (
+              <View style={styles.secondaryList}>
+                {secondaryCanteens.map((canteen) => {
+                  const isClosed = !canteen.isOpen;
+                  return (
+                    <Pressable
+                      key={canteen.id}
+                      onPress={() => handleOpenCanteen(canteen.id)}
+                      style={({ pressed }) => [
+                        styles.secondaryCard,
+                        isClosed && styles.secondaryCardClosed,
+                        pressed && styles.cardPressed,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open ${canteen.name} menu (${
+                        isClosed ? 'Closed' : 'Open'
+                      })`}>
+                      <View style={styles.secondaryLeft}>
+                        <View
+                          style={[
+                            styles.secondaryIconBox,
+                            isClosed && styles.secondaryIconBoxClosed,
+                          ]}>
+                          <AppIcon
+                            name="storefront"
+                            size={20}
+                            color={
+                              isClosed
+                                ? ColorTokens.text.muted
+                                : ColorTokens.brand.primary
+                            }
+                          />
+                        </View>
+                        <View style={styles.secondaryTextWrap}>
+                          <View style={styles.secondaryTitleRow}>
+                            <Text
+                              style={[
+                                styles.secondaryName,
+                                isClosed && styles.secondaryNameClosed,
+                              ]}
+                              numberOfLines={1}>
+                              {canteen.name}
+                            </Text>
+                            <View
+                              style={[
+                                styles.statusPill,
+                                isClosed ? styles.statusPillClosed : styles.statusPillOpen,
+                              ]}>
+                              <View
+                                style={[
+                                  styles.statusDot,
+                                  {
+                                    backgroundColor: isClosed
+                                      ? ColorTokens.brand.highlightDeep
+                                      : ColorTokens.feedback.success,
+                                  },
+                                ]}
+                              />
+                              <Text
+                                style={[
+                                  styles.statusPillText,
+                                  isClosed
+                                    ? styles.statusPillTextClosed
+                                    : styles.statusPillTextOpen,
+                                ]}>
+                                {isClosed ? 'Closed' : 'Open'}
+                              </Text>
+                            </View>
+                          </View>
+
+                          <Text style={styles.secondarySub} numberOfLines={1}>
+                            {canteen.tagline}
+                            {!isClosed ? ` • ~${canteen.estimatedPickupMinutes} min est.` : ''}
+                          </Text>
+
+                          <View style={styles.hoursRow}>
+                            <AppIcon
+                              name="clock"
+                              size={12}
+                              color={ColorTokens.text.muted}
+                            />
+                            <Text style={styles.hoursText} numberOfLines={1}>
+                              Sample hours: {formatOperatingHours(canteen)}
+                            </Text>
+                          </View>
+
+                          {isClosed && (
+                            <Text style={styles.closedNoticeText} numberOfLines={2}>
+                              {canteen.closedNotice ??
+                                'Closed in sample schedule — tap to browse read-only menu.'}
+                            </Text>
+                          )}
+                        </View>
+                      </View>
+                      <AppIcon
+                        name="chevronRight"
+                        size={20}
+                        color={isClosed ? ColorTokens.text.muted : ColorTokens.brand.primary}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+
+            {/* Popular Near You */}
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>
+                {trimmedQuery ? 'Matching dishes' : 'Popular near you'}
+              </Text>
+              <Text style={styles.sectionHint}>Quick add</Text>
+            </View>
+
+            {blockedFeedback && (
+              <View style={styles.blockedFeedbackBanner}>
+                <AppIcon name="error" size={16} color={ColorTokens.brand.highlightDeep} />
+                <Text style={styles.blockedFeedbackText}>{blockedFeedback}</Text>
+                <Pressable
+                  onPress={() => setBlockedFeedback(null)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Dismiss notice">
+                  <AppIcon name="close" size={15} color={ColorTokens.brand.highlightDeep} />
+                </Pressable>
+              </View>
+            )}
+
+            {popularDishes.length > 0 ? (
+              <ScrollView
+                horizontal
+                nestedScrollEnabled
+                decelerationRate="fast"
+                showsHorizontalScrollIndicator={false}
+                style={styles.popularScroll}
+                contentContainerStyle={styles.popularRow}>
+                {popularDishes.map((dish) => {
+                  const dishCanteen = campusCanteenMap.get(dish.canteenId);
+                  const isCanteenClosed = dishCanteen ? !dishCanteen.isOpen : false;
+                  return (
+                    <PopularDishCard
+                      key={dish.id}
+                      dish={dish}
+                      qty={getItemQuantity(dish.id)}
+                      cardWidth={popularCardWidth}
+                      isCanteenClosed={isCanteenClosed}
+                      onOpenCanteen={handleOpenCanteen}
+                      onAddDish={handleAddPopularDish}
+                      onBlockedPress={handleBlockedDishPress}
+                    />
+                  );
+                })}
+              </ScrollView>
+            ) : (
+              <View style={styles.emptySearchBox}>
+                <Text style={styles.emptySearchSub}>
+                  No sample dishes match “{searchQuery.trim()}”.
+                </Text>
+              </View>
+            )}
+          </>
         )}
 
         <Text style={styles.disclaimerText}>
@@ -509,6 +788,9 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 18,
     paddingTop: 14,
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
   },
   topMetaRow: {
     flexDirection: 'row',
@@ -582,6 +864,14 @@ const styles = StyleSheet.create({
     fontSize: 15,
     paddingVertical: 0,
   },
+  clearSearchBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: ColorTokens.surface.cardElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   featuredCard: {
     borderRadius: Radii.lg,
     overflow: 'hidden',
@@ -593,6 +883,10 @@ const styles = StyleSheet.create({
     elevation: 4,
     marginBottom: 14,
   },
+  featuredCardClosed: {
+    opacity: 0.78,
+    backgroundColor: '#3B4A48',
+  },
   featuredFooter: {
     backgroundColor: ColorTokens.brand.primary,
     paddingHorizontal: 16,
@@ -600,16 +894,44 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
+  },
+  featuredFooterClosed: {
+    backgroundColor: '#3B4A48',
   },
   featuredInfo: {
     gap: 6,
     flex: 1,
+  },
+  featuredTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
   featuredName: {
     color: '#FAF9F4',
     fontSize: 21,
     fontWeight: '800',
     letterSpacing: -0.3,
+    flex: 1,
+  },
+  featuredMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  featuredHoursText: {
+    color: 'rgba(250, 249, 244, 0.86)',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  featuredClosedNotice: {
+    color: '#FDE8E4',
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 16,
   },
   pickupPill: {
     alignSelf: 'flex-start',
@@ -626,6 +948,46 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  statusPillOnDark: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+  },
+  statusPillOpen: {
+    backgroundColor: ColorTokens.brand.accentSoft,
+    borderColor: ColorTokens.brand.accent,
+  },
+  statusPillClosed: {
+    backgroundColor: '#FCECE9',
+    borderColor: '#F7C6BE',
+  },
+  statusDot: {
+    width: 6.5,
+    height: 6.5,
+    borderRadius: 3.5,
+  },
+  statusPillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  statusPillTextOpen: {
+    color: ColorTokens.brand.primary,
+  },
+  statusPillTextClosed: {
+    color: ColorTokens.brand.highlightDeep,
+  },
   secondaryList: {
     gap: 10,
     marginBottom: 18,
@@ -640,6 +1002,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+  },
+  secondaryCardClosed: {
+    backgroundColor: ColorTokens.surface.cardElevated,
+    opacity: 0.76,
   },
   secondaryLeft: {
     flexDirection: 'row',
@@ -655,17 +1022,49 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  secondaryIconBoxClosed: {
+    backgroundColor: ColorTokens.surface.divider,
+  },
   secondaryTextWrap: {
     flex: 1,
+    gap: 3,
+  },
+  secondaryTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
   secondaryName: {
     color: ColorTokens.brand.textPrimary,
     fontSize: 15,
     fontWeight: '700',
+    flex: 1,
+  },
+  secondaryNameClosed: {
+    color: ColorTokens.text.secondary,
   },
   secondarySub: {
     color: ColorTokens.text.secondary,
     fontSize: 12.5,
+  },
+  hoursRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 1,
+  },
+  hoursText: {
+    color: ColorTokens.text.muted,
+    fontSize: 11.5,
+    fontWeight: '600',
+    flex: 1,
+  },
+  closedNoticeText: {
+    color: ColorTokens.brand.highlightDeep,
+    fontSize: 11.5,
+    fontWeight: '600',
+    lineHeight: 15,
     marginTop: 1,
   },
   sectionHeader: {
@@ -707,6 +1106,10 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 2,
   },
+  dishCardMuted: {
+    backgroundColor: ColorTokens.surface.cardElevated,
+    opacity: 0.84,
+  },
   dishBody: {
     paddingHorizontal: 4,
     paddingTop: 8,
@@ -718,10 +1121,14 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
   },
+  dishNameMuted: {
+    color: ColorTokens.text.muted,
+  },
   dishBottomRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 6,
   },
   dishPrice: {
     color: ColorTokens.brand.primary,
@@ -744,25 +1151,79 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
   },
+  blockedDishBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+    backgroundColor: '#FCECE9',
+    borderWidth: 1,
+    borderColor: '#F7C6BE',
+  },
+  blockedDishBtnText: {
+    color: ColorTokens.brand.highlightDeep,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  blockedFeedbackBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FCECE9',
+    borderWidth: 1,
+    borderColor: '#F7C6BE',
+    borderRadius: Radii.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  blockedFeedbackText: {
+    flex: 1,
+    color: ColorTokens.brand.highlightDeep,
+    fontSize: 12.5,
+    fontWeight: '600',
+    lineHeight: 17,
+  },
   emptySearchBox: {
     backgroundColor: ColorTokens.surface.cardLight,
     borderRadius: Radii.md,
     borderWidth: 1,
     borderColor: ColorTokens.surface.divider,
-    padding: 16,
+    padding: 20,
     alignItems: 'center',
     marginBottom: 14,
+    gap: 6,
+  },
+  emptySearchIconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: ColorTokens.brand.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
   },
   emptySearchTitle: {
     color: ColorTokens.brand.textPrimary,
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: 4,
+    fontSize: 15.5,
+    fontWeight: '800',
   },
   emptySearchSub: {
     color: ColorTokens.text.secondary,
     fontSize: 13,
     textAlign: 'center',
+    lineHeight: 18,
+  },
+  emptyClearBtn: {
+    marginTop: 6,
+    backgroundColor: ColorTokens.brand.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: Radii.md,
+  },
+  emptyClearBtnText: {
+    color: '#FAF9F4',
+    fontSize: 13,
+    fontWeight: '700',
   },
   disclaimerText: {
     marginTop: 18,
@@ -788,6 +1249,9 @@ const styles = StyleSheet.create({
     borderRadius: Radii.lg,
     padding: 18,
     gap: 10,
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
   },
   modalHeader: {
     flexDirection: 'row',

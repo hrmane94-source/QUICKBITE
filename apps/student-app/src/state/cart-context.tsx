@@ -1,10 +1,20 @@
 import {
   advanceOrderStatus,
+  cancelOrderStatus,
   canTransitionOrderStatus,
+  rejectOrderStatus,
+  type CanonicalOrderStatus,
   type PaymentMethod,
   type PrototypeOrderStatus,
 } from '@quickbite/shared';
-import React, { createContext, useCallback, useContext, useMemo, useReducer } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+} from 'react';
 import { Alert, Platform } from 'react-native';
 
 import {
@@ -16,8 +26,11 @@ import {
   type SampleCanteen,
   type SampleMenuItem,
 } from '@/data/sample-catalog';
+import { inMemoryCartPersistence } from '@/storage/cart-persistence';
 
-export type { PrototypeOrderStatus };
+export type { CanonicalOrderStatus, PrototypeOrderStatus };
+
+export const MAX_CART_ITEM_QUANTITY = 10;
 
 export interface CartLineItem {
   item: SampleMenuItem;
@@ -53,10 +66,35 @@ export interface PlacedOrder {
   readonly paymentMethod: SamplePaymentMethod;
   readonly sharedPaymentType: PaymentMethod;
   readonly paymentLabel: string;
-  readonly status: PrototypeOrderStatus;
+  readonly status: CanonicalOrderStatus;
   readonly createdAtIso: string;
   readonly createdAtLabel: string;
   readonly statusUpdatedAtLabel: string;
+  readonly cancellationReason?: string;
+  readonly rejectionReason?: string;
+}
+
+export type CartValidationResult =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly reason: string;
+      readonly unavailableItemIds: string[];
+      readonly isCanteenClosed: boolean;
+    };
+
+export type CartMutationResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: string };
+
+export type PlaceOrderResult =
+  | { readonly ok: true; readonly order: PlacedOrder }
+  | { readonly ok: false; readonly reason: string };
+
+export interface OrderTransitionActionResult {
+  readonly ok: boolean;
+  readonly nextStatus?: CanonicalOrderStatus;
+  readonly reason?: string;
 }
 
 interface CartState {
@@ -79,17 +117,75 @@ type CartAction =
   | {
       type: 'UPDATE_ORDER_STATUS';
       orderId: string;
-      nextStatus: PrototypeOrderStatus;
+      nextStatus: CanonicalOrderStatus;
       updatedAtLabel: string;
+      cancellationReason?: string;
+      rejectionReason?: string;
     };
 
-const initialState: CartState = {
-  selectedCampusId: SAMPLE_CAMPUSES[0].id,
-  cartCanteenId: null,
-  quantities: {},
-  orders: [],
-  orderSequence: 1,
-};
+function showUserAlert(title: string, message: string): void {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined' && typeof window.alert === 'function') {
+      window.alert(`${title}\n\n${message}`);
+    }
+    return;
+  }
+  Alert.alert(title, message);
+}
+
+function createInitialCartState(): CartState {
+  const defaultCampusId = SAMPLE_CAMPUSES[0].id;
+  const persisted = inMemoryCartPersistence.load();
+
+  if (!persisted) {
+    return {
+      selectedCampusId: defaultCampusId,
+      cartCanteenId: null,
+      quantities: {},
+      orders: [],
+      orderSequence: 1,
+    };
+  }
+
+  const validCampusId = SAMPLE_CAMPUSES.some(
+    (c) => c.id === persisted.selectedCampusId
+  )
+    ? persisted.selectedCampusId
+    : defaultCampusId;
+
+  const sanitizedQuantities: Record<string, number> = {};
+  for (const [itemId, rawQty] of Object.entries(persisted.quantities)) {
+    const knownItem = SAMPLE_MENU_ITEMS.find((entry) => entry.id === itemId);
+    if (!knownItem) continue;
+    if (
+      typeof rawQty !== 'number' ||
+      !Number.isFinite(rawQty) ||
+      Math.trunc(rawQty) <= 0
+    ) {
+      continue;
+    }
+    sanitizedQuantities[itemId] = Math.min(
+      Math.trunc(rawQty),
+      MAX_CART_ITEM_QUANTITY
+    );
+  }
+
+  const hasItems = Object.keys(sanitizedQuantities).length > 0;
+  const validCanteenId =
+    hasItems &&
+    persisted.cartCanteenId &&
+    getCanteenById(persisted.cartCanteenId)
+      ? persisted.cartCanteenId
+      : null;
+
+  return {
+    selectedCampusId: validCampusId,
+    cartCanteenId: validCanteenId,
+    quantities: validCanteenId ? sanitizedQuantities : {},
+    orders: [],
+    orderSequence: 1,
+  };
+}
 
 function cartReducer(state: CartState, action: CartAction): CartState {
   switch (action.type) {
@@ -101,6 +197,9 @@ function cartReducer(state: CartState, action: CartAction): CartState {
 
     case 'ADD_ITEM': {
       const currentQty = state.quantities[action.item.id] ?? 0;
+      if (currentQty >= MAX_CART_ITEM_QUANTITY) {
+        return state;
+      }
       return {
         ...state,
         cartCanteenId: action.item.canteenId,
@@ -122,6 +221,9 @@ function cartReducer(state: CartState, action: CartAction): CartState {
 
     case 'INCREMENT_ITEM': {
       const currentQty = state.quantities[action.itemId] ?? 0;
+      if (currentQty <= 0 || currentQty >= MAX_CART_ITEM_QUANTITY) {
+        return state;
+      }
       return {
         ...state,
         quantities: {
@@ -133,7 +235,10 @@ function cartReducer(state: CartState, action: CartAction): CartState {
 
     case 'DECREMENT_ITEM': {
       const currentQty = state.quantities[action.itemId] ?? 0;
-      if (currentQty <= 1) {
+      if (currentQty <= 0) {
+        return state;
+      }
+      if (currentQty === 1) {
         const nextQuantities = { ...state.quantities };
         delete nextQuantities[action.itemId];
         const hasRemaining = Object.keys(nextQuantities).length > 0;
@@ -191,6 +296,9 @@ function cartReducer(state: CartState, action: CartAction): CartState {
             ...order,
             status: action.nextStatus,
             statusUpdatedAtLabel: action.updatedAtLabel,
+            cancellationReason:
+              action.cancellationReason ?? order.cancellationReason,
+            rejectionReason: action.rejectionReason ?? order.rejectionReason,
           };
         }),
       };
@@ -229,41 +337,93 @@ interface CartContextValue {
   chargesPaise: number;
   totalPaise: number;
   orders: PlacedOrder[];
+  persistenceModeLabel: string;
   getItemQuantity: (itemId: string) => number;
-  addItem: (item: SampleMenuItem) => void;
-  incrementItem: (itemId: string) => void;
+  addItem: (item: SampleMenuItem) => CartMutationResult;
+  incrementItem: (itemId: string) => CartMutationResult;
   decrementItem: (itemId: string) => void;
   removeItem: (itemId: string) => void;
   clearCart: () => void;
-  placeOrder: (paymentMethod: SamplePaymentMethod) => PlacedOrder | null;
+  validateCartForCheckout: () => CartValidationResult;
+  placeOrder: (paymentMethod: SamplePaymentMethod) => PlaceOrderResult;
   getOrderById: (orderId: string) => PlacedOrder | undefined;
+  advanceOrder: (
+    orderId: string,
+    requestedStatus?: CanonicalOrderStatus
+  ) => OrderTransitionActionResult;
   advanceOrderSimulation: (
     orderId: string,
-    requestedStatus?: PrototypeOrderStatus
-  ) => { ok: boolean; nextStatus?: PrototypeOrderStatus; reason?: string };
+    requestedStatus?: CanonicalOrderStatus
+  ) => OrderTransitionActionResult;
+  cancelOrder: (orderId: string, reason?: string) => OrderTransitionActionResult;
+  simulateOrderRejection: (
+    orderId: string,
+    reason?: string
+  ) => OrderTransitionActionResult;
 }
 
 const CartContext = createContext<CartContextValue | undefined>(undefined);
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
-  const [state, dispatch] = useReducer(cartReducer, initialState);
+  const [state, dispatch] = useReducer(
+    cartReducer,
+    undefined,
+    createInitialCartState
+  );
+
+  useEffect(() => {
+    inMemoryCartPersistence.save({
+      selectedCampusId: state.selectedCampusId,
+      cartCanteenId: state.cartCanteenId,
+      quantities: state.quantities,
+      updatedAtIso: new Date().toISOString(),
+    });
+  }, [state.selectedCampusId, state.cartCanteenId, state.quantities]);
 
   const setSelectedCampusId = useCallback((campusId: string) => {
     dispatch({ type: 'SET_CAMPUS', campusId });
   }, []);
 
   const addItem = useCallback(
-    (item: SampleMenuItem) => {
-      if (!item.isAvailable) return;
+    (item: SampleMenuItem): CartMutationResult => {
+      if (!item.isAvailable) {
+        const reason = `${item.name} is currently unavailable in sample data.`;
+        showUserAlert('Item Unavailable', reason);
+        return { ok: false, reason };
+      }
+
+      const canteen = getCanteenById(item.canteenId);
+      if (!canteen || canteen.isOpen === false) {
+        const reason =
+          'This canteen is currently closed in sample data and cannot accept orders.';
+        showUserAlert('Canteen Closed', reason);
+        return { ok: false, reason };
+      }
 
       const hasExistingItems = Object.keys(state.quantities).length > 0;
-      if (hasExistingItems && state.cartCanteenId && state.cartCanteenId !== item.canteenId) {
-        const currentCanteen = getCanteenById(state.cartCanteenId)?.name ?? 'your current canteen';
-        const nextCanteen = getCanteenById(item.canteenId)?.name ?? 'this canteen';
+      if (
+        hasExistingItems &&
+        state.cartCanteenId &&
+        state.cartCanteenId !== item.canteenId
+      ) {
+        const currentCanteen =
+          getCanteenById(state.cartCanteenId)?.name ?? 'your current canteen';
+        const nextCanteen = canteen.name;
 
         if (Platform.OS === 'web') {
+          const shouldReplace =
+            typeof window !== 'undefined' && typeof window.confirm === 'function'
+              ? window.confirm(
+                  `Your cart has items from ${currentCanteen}. Replace them with ${item.name} from ${nextCanteen}?`
+                )
+              : true;
+
+          if (!shouldReplace) {
+            return { ok: false, reason: 'Kept existing canteen cart.' };
+          }
+
           dispatch({ type: 'REPLACE_CART_WITH_ITEM', item });
-          return;
+          return { ok: true };
         }
 
         Alert.alert(
@@ -278,17 +438,51 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             },
           ]
         );
-        return;
+        return { ok: true };
+      }
+
+      const currentQty = state.quantities[item.id] ?? 0;
+      if (currentQty >= MAX_CART_ITEM_QUANTITY) {
+        const reason = `You can add at most ${MAX_CART_ITEM_QUANTITY} of "${item.name}" per order.`;
+        showUserAlert('Quantity Limit Reached', reason);
+        return { ok: false, reason };
       }
 
       dispatch({ type: 'ADD_ITEM', item });
+      return { ok: true };
     },
     [state.cartCanteenId, state.quantities]
   );
 
-  const incrementItem = useCallback((itemId: string) => {
-    dispatch({ type: 'INCREMENT_ITEM', itemId });
-  }, []);
+  const incrementItem = useCallback(
+    (itemId: string): CartMutationResult => {
+      const item = SAMPLE_MENU_ITEMS.find((entry) => entry.id === itemId);
+      if (!item || !item.isAvailable) {
+        const reason = 'This item is currently unavailable in sample data.';
+        showUserAlert('Item Unavailable', reason);
+        return { ok: false, reason };
+      }
+
+      const canteen = getCanteenById(item.canteenId);
+      if (!canteen || canteen.isOpen === false) {
+        const reason =
+          'This canteen is currently closed in sample data and cannot accept orders.';
+        showUserAlert('Canteen Closed', reason);
+        return { ok: false, reason };
+      }
+
+      const currentQty = state.quantities[itemId] ?? 0;
+      if (currentQty >= MAX_CART_ITEM_QUANTITY) {
+        const reason = `Maximum ${MAX_CART_ITEM_QUANTITY} units per item allowed in a single order.`;
+        showUserAlert('Quantity Limit Reached', reason);
+        return { ok: false, reason };
+      }
+
+      dispatch({ type: 'INCREMENT_ITEM', itemId });
+      return { ok: true };
+    },
+    [state.quantities]
+  );
 
   const decrementItem = useCallback((itemId: string) => {
     dispatch({ type: 'DECREMENT_ITEM', itemId });
@@ -339,23 +533,86 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     [state.cartCanteenId]
   );
 
+  const validateCartForCheckout = useCallback((): CartValidationResult => {
+    const entries = Object.entries(state.quantities);
+    if (entries.length === 0 || cartItems.length === 0) {
+      return {
+        ok: false,
+        reason: 'Your cart is empty. Add items before checking out.',
+        unavailableItemIds: [],
+        isCanteenClosed: false,
+      };
+    }
+
+    if (!cartCanteen || cartCanteen.isOpen === false) {
+      return {
+        ok: false,
+        reason: cartCanteen
+          ? `${cartCanteen.name} is currently closed in sample data and cannot accept orders.`
+          : 'Selected canteen is unavailable.',
+        unavailableItemIds: [],
+        isCanteenClosed: true,
+      };
+    }
+
+    const unavailableItemIds: string[] = [];
+    for (const [itemId, qty] of entries) {
+      const item = SAMPLE_MENU_ITEMS.find((entry) => entry.id === itemId);
+      if (
+        !item ||
+        item.canteenId !== cartCanteen.id ||
+        item.isAvailable !== true
+      ) {
+        unavailableItemIds.push(itemId);
+        continue;
+      }
+      if (!Number.isInteger(qty) || qty < 1 || qty > MAX_CART_ITEM_QUANTITY) {
+        return {
+          ok: false,
+          reason: `Item quantities must be between 1 and ${MAX_CART_ITEM_QUANTITY}.`,
+          unavailableItemIds: [],
+          isCanteenClosed: false,
+        };
+      }
+    }
+
+    if (unavailableItemIds.length > 0) {
+      return {
+        ok: false,
+        reason:
+          'Some items in your cart are currently unavailable. Remove them to continue.',
+        unavailableItemIds,
+        isCanteenClosed: false,
+      };
+    }
+
+    return { ok: true };
+  }, [cartCanteen, cartItems.length, state.quantities]);
+
   const placeOrder = useCallback(
-    (paymentMethod: SamplePaymentMethod): PlacedOrder | null => {
-      if (cartItems.length === 0 || !cartCanteen) {
-        return null;
+    (paymentMethod: SamplePaymentMethod): PlaceOrderResult => {
+      const validation = validateCartForCheckout();
+      if (!validation.ok) {
+        return { ok: false, reason: validation.reason };
+      }
+
+      if (!cartCanteen) {
+        return { ok: false, reason: 'Selected canteen is unavailable.' };
       }
 
       const now = new Date();
       const timeLabel = formatOrderTime(now);
-      const itemSnapshots: PlacedOrderItemSnapshot[] = cartItems.map((entry) => ({
-        menuItemId: entry.item.id,
-        name: entry.item.name,
-        unitPricePaise: entry.item.pricePaise,
-        quantity: entry.quantity,
-        lineTotalPaise: entry.lineTotalPaise,
-        isVeg: entry.item.isVeg,
-        visualVariant: entry.item.visualVariant,
-      }));
+      const itemSnapshots: PlacedOrderItemSnapshot[] = cartItems.map(
+        (entry) => ({
+          menuItemId: entry.item.id,
+          name: entry.item.name,
+          unitPricePaise: entry.item.pricePaise,
+          quantity: entry.quantity,
+          lineTotalPaise: entry.lineTotalPaise,
+          isVeg: entry.item.isVeg,
+          visualVariant: entry.item.visualVariant,
+        })
+      );
 
       const newOrder: PlacedOrder = {
         id: generateOrderId(state.orderSequence, now),
@@ -373,15 +630,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         paymentMethod,
         sharedPaymentType: paymentMethod === 'UPI_PROTOTYPE' ? 'upi' : 'cash',
         paymentLabel:
-          paymentMethod === 'UPI_PROTOTYPE' ? 'UPI (Prototype)' : 'Pay at Counter',
-        status: 'CONFIRMED',
+          paymentMethod === 'UPI_PROTOTYPE'
+            ? 'UPI (Prototype)'
+            : 'Pay at Counter',
+        status: 'PLACED',
         createdAtIso: now.toISOString(),
         createdAtLabel: timeLabel,
         statusUpdatedAtLabel: timeLabel,
       };
 
       dispatch({ type: 'PLACE_ORDER', order: newOrder });
-      return newOrder;
+      return { ok: true, order: newOrder };
     },
     [
       cartCanteen,
@@ -391,6 +650,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       subtotalPaise,
       totalItems,
       totalPaise,
+      validateCartForCheckout,
     ]
   );
 
@@ -399,8 +659,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     [state.orders]
   );
 
-  const advanceOrderSimulation = useCallback(
-    (orderId: string, requestedStatus?: PrototypeOrderStatus) => {
+  const advanceOrder = useCallback(
+    (
+      orderId: string,
+      requestedStatus?: CanonicalOrderStatus
+    ): OrderTransitionActionResult => {
       const targetOrder = state.orders.find((order) => order.id === orderId);
       if (!targetOrder) {
         return { ok: false, reason: 'Order not found in current session.' };
@@ -423,6 +686,58 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     [state.orders]
   );
 
+  const cancelOrder = useCallback(
+    (orderId: string, reason?: string): OrderTransitionActionResult => {
+      const targetOrder = state.orders.find((order) => order.id === orderId);
+      if (!targetOrder) {
+        return { ok: false, reason: 'Order not found in current session.' };
+      }
+
+      const result = cancelOrderStatus(targetOrder.status);
+      if (!result.ok) {
+        return { ok: false, reason: result.reason };
+      }
+
+      dispatch({
+        type: 'UPDATE_ORDER_STATUS',
+        orderId,
+        nextStatus: result.nextStatus,
+        updatedAtLabel: formatOrderTime(new Date()),
+        cancellationReason:
+          reason?.trim() || 'Cancelled by student before preparation started',
+      });
+
+      return { ok: true, nextStatus: result.nextStatus };
+    },
+    [state.orders]
+  );
+
+  const simulateOrderRejection = useCallback(
+    (orderId: string, reason?: string): OrderTransitionActionResult => {
+      const targetOrder = state.orders.find((order) => order.id === orderId);
+      if (!targetOrder) {
+        return { ok: false, reason: 'Order not found in current session.' };
+      }
+
+      const result = rejectOrderStatus(targetOrder.status);
+      if (!result.ok) {
+        return { ok: false, reason: result.reason };
+      }
+
+      dispatch({
+        type: 'UPDATE_ORDER_STATUS',
+        orderId,
+        nextStatus: result.nextStatus,
+        updatedAtLabel: formatOrderTime(new Date()),
+        rejectionReason:
+          reason?.trim() || 'Rejected in prototype (item unavailable)',
+      });
+
+      return { ok: true, nextStatus: result.nextStatus };
+    },
+    [state.orders]
+  );
+
   const value = useMemo<CartContextValue>(
     () => ({
       selectedCampusId: state.selectedCampusId,
@@ -434,15 +749,20 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       chargesPaise,
       totalPaise,
       orders: state.orders,
+      persistenceModeLabel: inMemoryCartPersistence.modeLabel,
       getItemQuantity,
       addItem,
       incrementItem,
       decrementItem,
       removeItem,
       clearCart,
+      validateCartForCheckout,
       placeOrder,
       getOrderById,
-      advanceOrderSimulation,
+      advanceOrder,
+      advanceOrderSimulation: advanceOrder,
+      cancelOrder,
+      simulateOrderRejection,
     }),
     [
       state.selectedCampusId,
@@ -460,9 +780,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       decrementItem,
       removeItem,
       clearCart,
+      validateCartForCheckout,
       placeOrder,
       getOrderById,
-      advanceOrderSimulation,
+      advanceOrder,
+      cancelOrder,
+      simulateOrderRejection,
     ]
   );
 

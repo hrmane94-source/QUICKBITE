@@ -56,6 +56,9 @@ function RootNavigator() {
       <Stack.Screen name="checkout" />
       <Stack.Screen name="order-confirmation" />
       <Stack.Screen name="order-tracking" />
+      <Stack.Screen name="help" />
+      <Stack.Screen name="legal/terms" />
+      <Stack.Screen name="legal/privacy" />
     </Stack>
   );
 }

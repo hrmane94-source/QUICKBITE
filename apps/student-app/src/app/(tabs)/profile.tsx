@@ -27,7 +27,10 @@ export default function ProfileScreen() {
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom + 24, 32) },
+        ]}
         showsVerticalScrollIndicator={false}>
         <View style={styles.profileCard}>
           <View style={styles.avatar}>
@@ -115,6 +118,100 @@ export default function ProfileScreen() {
           />
         )}
 
+        <View style={styles.supportCard}>
+          <Text style={styles.supportCardHeader}>Support & Legal</Text>
+
+          <Pressable
+            onPress={() => router.push('/help' as Href)}
+            style={({ pressed }) => [
+              styles.supportRow,
+              styles.supportRowDivider,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Help and Support">
+            <View style={styles.supportIconBox}>
+              <AppIcon
+                name="ticket"
+                size={18}
+                color={ColorTokens.brand.primary}
+              />
+            </View>
+            <View style={styles.actionTextWrap}>
+              <Text style={styles.supportRowTitle}>Help & Support</Text>
+              <Text style={styles.supportRowSub}>
+                Pickup flow guide, cancellation rules & support status
+              </Text>
+            </View>
+            <AppIcon
+              name="chevronRight"
+              size={18}
+              color={ColorTokens.text.secondary}
+            />
+          </Pressable>
+
+          <Pressable
+            onPress={() => router.push('/legal/terms' as Href)}
+            style={({ pressed }) => [
+              styles.supportRow,
+              styles.supportRowDivider,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Terms of Service (Draft)">
+            <View style={styles.supportIconBox}>
+              <AppIcon
+                name="receipt"
+                size={18}
+                color={ColorTokens.brand.primary}
+              />
+            </View>
+            <View style={styles.actionTextWrap}>
+              <Text style={styles.supportRowTitle}>
+                Terms of Service (Draft)
+              </Text>
+              <Text style={styles.supportRowSub}>
+                Campus pilot scope, cart & pre-preparation cancellation notice
+              </Text>
+            </View>
+            <AppIcon
+              name="chevronRight"
+              size={18}
+              color={ColorTokens.text.secondary}
+            />
+          </Pressable>
+
+          <Pressable
+            onPress={() => router.push('/legal/privacy' as Href)}
+            style={({ pressed }) => [
+              styles.supportRow,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Privacy Policy (Draft)">
+            <View style={styles.supportIconBox}>
+              <AppIcon
+                name="shield"
+                size={18}
+                color={ColorTokens.brand.primary}
+              />
+            </View>
+            <View style={styles.actionTextWrap}>
+              <Text style={styles.supportRowTitle}>
+                Privacy Policy (Draft)
+              </Text>
+              <Text style={styles.supportRowSub}>
+                Prototype data status & planned S5 data minimization
+              </Text>
+            </View>
+            <AppIcon
+              name="chevronRight"
+              size={18}
+              color={ColorTokens.text.secondary}
+            />
+          </Pressable>
+        </View>
+
         <View style={styles.infoBox}>
           <Text style={styles.infoTitle}>
             {user === null ? 'Not signed in • Auth Prototype' : 'Account Connected'}
@@ -125,6 +222,10 @@ export default function ProfileScreen() {
               : `Signed in as ${user.email ?? user.phoneNumber ?? user.displayName}.`}
           </Text>
         </View>
+
+        <Text style={styles.versionFooter}>
+          QuickBite Student App • Prototype Build (S3) • Backend integration in S5
+        </Text>
       </ScrollView>
     </View>
   );
@@ -279,5 +380,57 @@ const styles = StyleSheet.create({
     color: ColorTokens.brand.primary,
     fontSize: 13,
     lineHeight: 19,
+  },
+  supportCard: {
+    backgroundColor: ColorTokens.surface.cardLight,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: ColorTokens.surface.divider,
+    overflow: 'hidden',
+  },
+  supportCardHeader: {
+    color: ColorTokens.brand.primary,
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 8,
+  },
+  supportRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  supportRowDivider: {
+    borderBottomWidth: 1,
+    borderBottomColor: ColorTokens.surface.divider,
+  },
+  supportIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: ColorTokens.brand.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  supportRowTitle: {
+    color: ColorTokens.brand.textPrimary,
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
+  supportRowSub: {
+    color: ColorTokens.text.secondary,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  versionFooter: {
+    color: ColorTokens.text.muted,
+    fontSize: 12,
+    textAlign: 'center',
+    paddingVertical: 4,
   },
 });

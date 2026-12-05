@@ -1,7 +1,5 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { type Href, router } from 'expo-router';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,37 +12,8 @@ import { AppIcon } from '@/components/app-icon';
 import { PrimaryAuthButton } from '@/components/auth';
 import { ColorTokens, MaxContentWidth, Radii } from '@/constants/theme';
 
-type LegalDocKey = 'terms' | 'privacy';
-
-const LEGAL_COPY: Record<
-  LegalDocKey,
-  { title: string; subtitle: string; body: string[] }
-> = {
-  terms: {
-    title: 'Terms of Service',
-    subtitle: 'QuickBite Student Ordering Prototype',
-    body: [
-      'QuickBite helps Maharashtra college students pre-order meals and snacks from participating campus canteens to reduce counter queues during short lecture breaks.',
-      'Orders are confirmed only after payment verification and canteen acceptance. Pickup tokens are single-use digital receipts tied to your order.',
-      'Full legal terms and campus-specific refund policies will be finalized prior to live production launch.',
-    ],
-  },
-  privacy: {
-    title: 'Privacy Policy',
-    subtitle: 'Data Minimization & Campus Privacy',
-    body: [
-      'QuickBite collects only the minimum details needed for campus canteen ordering: your name, email address, and selected college campus.',
-      'QuickBite does not collect Aadhaar numbers, government IDs, or unnecessary personal records.',
-      'Authentication and persistent student profiles are scheduled for Supabase Auth integration in milestone S5; no account data is stored in this UI prototype.',
-    ],
-  },
-};
-
 export default function WelcomeScreen() {
   const insets = useSafeAreaInsets();
-  const [legalDoc, setLegalDoc] = useState<LegalDocKey | null>(null);
-
-  const activeDoc = legalDoc ? LEGAL_COPY[legalDoc] : null;
 
   return (
     <View style={styles.screen}>
@@ -165,21 +134,21 @@ export default function WelcomeScreen() {
           <View style={styles.legalRow}>
             <Text style={styles.legalPrefix}>By continuing, you agree to our </Text>
             <Pressable
-              onPress={() => setLegalDoc('terms')}
+              onPress={() => router.push('/legal/terms' as Href)}
               hitSlop={6}
               accessibilityRole="button"
-              accessibilityLabel="Read Terms of Service">
+              accessibilityLabel="Read Terms of Service (Draft)">
               <Text style={styles.legalLink}>Terms of Service</Text>
             </Pressable>
             <Text style={styles.legalPrefix}> and </Text>
             <Pressable
-              onPress={() => setLegalDoc('privacy')}
+              onPress={() => router.push('/legal/privacy' as Href)}
               hitSlop={6}
               accessibilityRole="button"
-              accessibilityLabel="Read Privacy Policy">
+              accessibilityLabel="Read Privacy Policy (Draft)">
               <Text style={styles.legalLink}>Privacy Policy</Text>
             </Pressable>
-            <Text style={styles.legalPrefix}>.</Text>
+            <Text style={styles.legalPrefix}> (Draft).</Text>
           </View>
 
           {__DEV__ && (
@@ -206,50 +175,6 @@ export default function WelcomeScreen() {
           )}
         </View>
       </ScrollView>
-
-      <Modal
-        visible={activeDoc !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setLegalDoc(null)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <View style={styles.modalTitleWrap}>
-                <Text style={styles.modalTitle}>{activeDoc?.title}</Text>
-                <Text style={styles.modalSubtitle}>{activeDoc?.subtitle}</Text>
-              </View>
-              <Pressable
-                onPress={() => setLegalDoc(null)}
-                style={({ pressed }) => [
-                  styles.modalCloseBtn,
-                  pressed && styles.pressed,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Close legal preview">
-                <AppIcon
-                  name="close"
-                  size={18}
-                  color={ColorTokens.brand.textPrimary}
-                />
-              </Pressable>
-            </View>
-
-            <View style={styles.modalBody}>
-              {activeDoc?.body.map((paragraph, idx) => (
-                <Text key={idx} style={styles.modalParagraph}>
-                  {paragraph}
-                </Text>
-              ))}
-            </View>
-
-            <PrimaryAuthButton
-              title="Close"
-              onPress={() => setLegalDoc(null)}
-            />
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }
@@ -457,58 +382,5 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.78,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(13, 26, 25, 0.56)',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    alignSelf: 'center',
-    backgroundColor: ColorTokens.brand.background,
-    borderRadius: Radii.xl,
-    borderWidth: 1,
-    borderColor: ColorTokens.surface.divider,
-    padding: 20,
-    gap: 16,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  modalTitleWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  modalTitle: {
-    color: ColorTokens.brand.textPrimary,
-    fontSize: 20,
-    fontWeight: '800',
-  },
-  modalSubtitle: {
-    color: ColorTokens.text.secondary,
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  modalCloseBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: ColorTokens.surface.cardElevated,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalBody: {
-    gap: 10,
-  },
-  modalParagraph: {
-    color: ColorTokens.text.secondary,
-    fontSize: 13.5,
-    lineHeight: 20,
   },
 });

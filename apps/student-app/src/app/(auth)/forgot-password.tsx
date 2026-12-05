@@ -95,12 +95,12 @@ export default function ForgotPasswordScreen() {
               </View>
               <View style={styles.noticeTextWrap}>
                 <Text style={styles.noticeTitle}>
-                  Supabase Auth Integration Pending (S5)
+                  Password Recovery Coming Soon (S5)
                 </Text>
                 <Text style={styles.noticeDesc}>
-                  Enter the email linked to your QuickBite account. Real
-                  recovery emails and deep links require Supabase Auth (S5) and
-                  will not be dispatched in this UI prototype.
+                  Enter your email to preview recovery validation. Email delivery
+                  connects via Supabase Auth in milestone S5, so no reset email
+                  is sent in this prototype.
                 </Text>
               </View>
             </View>
@@ -162,6 +162,17 @@ export default function ForgotPasswordScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Back to Sign In">
                 <Text style={styles.backLinkText}>Back to Sign In</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  clearFeedback();
+                  router.replace('/(auth)/welcome');
+                }}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Back to Welcome">
+                <Text style={styles.backWelcomeLink}>Back to Welcome</Text>
               </Pressable>
             </View>
           </View>
@@ -251,8 +262,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   backLinkText: {
-    color: ColorTokens.text.secondary,
+    color: ColorTokens.brand.primary,
     fontSize: 14,
+    fontWeight: '700',
+  },
+  backWelcomeLink: {
+    color: ColorTokens.text.secondary,
+    fontSize: 13.5,
     fontWeight: '700',
   },
   pressed: {

@@ -92,6 +92,26 @@ export default function LoginScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           <View style={styles.formContainer}>
+            <View style={styles.noticeCard}>
+              <View style={styles.noticeIcon}>
+                <AppIcon
+                  name="shield"
+                  size={18}
+                  color={ColorTokens.brand.primary}
+                />
+              </View>
+              <View style={styles.noticeTextWrap}>
+                <Text style={styles.noticeTitle}>
+                  Sign-In Coming Soon (S5)
+                </Text>
+                <Text style={styles.noticeDesc}>
+                  Supabase Authentication connects in milestone S5. Form checks
+                  work locally in this prototype, and no session or token is
+                  created yet.
+                </Text>
+              </View>
+            </View>
+
             <FormErrorMessage message={authError} variant="banner" />
 
             <View style={styles.fieldsCard}>
@@ -174,17 +194,30 @@ export default function LoginScreen() {
               loading={isLoading}
             />
 
-            <View style={styles.footerRow}>
-              <Text style={styles.footerText}>New to QuickBite? </Text>
+            <View style={styles.footerLinks}>
+              <View style={styles.footerRow}>
+                <Text style={styles.footerText}>New to QuickBite? </Text>
+                <Pressable
+                  onPress={() => {
+                    clearFeedback();
+                    router.push('/(auth)/register');
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Create Account">
+                  <Text style={styles.footerLink}>Create Account</Text>
+                </Pressable>
+              </View>
+
               <Pressable
                 onPress={() => {
                   clearFeedback();
-                  router.push('/(auth)/register');
+                  router.replace('/(auth)/welcome');
                 }}
                 hitSlop={8}
                 accessibilityRole="button"
-                accessibilityLabel="Create Account">
-                <Text style={styles.footerLink}>Create Account</Text>
+                accessibilityLabel="Back to Welcome">
+                <Text style={styles.backWelcomeLink}>Back to Welcome</Text>
               </Pressable>
             </View>
           </View>
@@ -212,6 +245,38 @@ const styles = StyleSheet.create({
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
     gap: 18,
+  },
+  noticeCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    backgroundColor: ColorTokens.brand.accentSoft,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: ColorTokens.brand.accent,
+    padding: 14,
+  },
+  noticeIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: ColorTokens.surface.cardLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  noticeTextWrap: {
+    flex: 1,
+    gap: 3,
+  },
+  noticeTitle: {
+    color: ColorTokens.brand.primary,
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  noticeDesc: {
+    color: ColorTokens.brand.primary,
+    fontSize: 12.5,
+    lineHeight: 18,
   },
   fieldsCard: {
     backgroundColor: ColorTokens.surface.cardLight,
@@ -257,11 +322,15 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '700',
   },
+  footerLinks: {
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 6,
+  },
   footerRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: 6,
   },
   footerText: {
     color: ColorTokens.text.secondary,
@@ -271,5 +340,10 @@ const styles = StyleSheet.create({
     color: ColorTokens.brand.primary,
     fontSize: 14,
     fontWeight: '800',
+  },
+  backWelcomeLink: {
+    color: ColorTokens.text.secondary,
+    fontSize: 13.5,
+    fontWeight: '700',
   },
 });

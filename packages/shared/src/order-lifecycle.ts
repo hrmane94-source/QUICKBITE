@@ -1,117 +1,242 @@
 // =============================================================================
-// Shared Order Lifecycle Contract (Frontend Prototype)
-// Used consistently by both apps/student-app and apps/business-dashboard.
+// Canonical Order Lifecycle Contract
+// Reconciled single source of truth used by @quickbite/shared Zod schemas,
+// apps/student-app, and apps/business-dashboard.
 // =============================================================================
 
-export const PROTOTYPE_ORDER_STATUSES = [
-  'CONFIRMED',
+export const ORDER_PROGRESS_STATUSES = [
+  'PLACED',
   'ACCEPTED',
   'PREPARING',
   'READY_FOR_PICKUP',
   'COMPLETED',
 ] as const;
 
-export type PrototypeOrderStatus = (typeof PROTOTYPE_ORDER_STATUSES)[number];
+export const TERMINAL_ORDER_STATUSES = [
+  'COMPLETED',
+  'CANCELLED',
+  'REJECTED',
+] as const;
+
+export const ALL_ORDER_STATUSES = [
+  'PLACED',
+  'ACCEPTED',
+  'PREPARING',
+  'READY_FOR_PICKUP',
+  'COMPLETED',
+  'CANCELLED',
+  'REJECTED',
+] as const;
+
+export type CanonicalOrderStatus = (typeof ALL_ORDER_STATUSES)[number];
+export type OrderProgressStatus = (typeof ORDER_PROGRESS_STATUSES)[number];
+
+/** Alias preserved for backward compatibility across existing prototype imports */
+export type PrototypeOrderStatus = CanonicalOrderStatus;
+export const PROTOTYPE_ORDER_STATUSES = ORDER_PROGRESS_STATUSES;
 
 export interface OrderStatusMeta {
-  readonly status: PrototypeOrderStatus;
+  readonly status: CanonicalOrderStatus;
   readonly label: string;
   readonly description: string;
-  readonly stepIndex: number;
+  readonly stepIndex: number; // 0..4 for normal progression, -1 for cancelled/rejected
+  readonly isTerminal: boolean;
 }
 
-export const ORDER_STATUS_META: Record<PrototypeOrderStatus, OrderStatusMeta> = {
-  CONFIRMED: {
-    status: 'CONFIRMED',
-    label: 'Order Confirmed',
-    description: 'Your order has been placed',
+export const ORDER_STATUS_META: Record<CanonicalOrderStatus, OrderStatusMeta> = {
+  PLACED: {
+    status: 'PLACED',
+    label: 'Order Placed',
+    description: 'Your order has been placed and is awaiting canteen acceptance',
     stepIndex: 0,
+    isTerminal: false,
   },
   ACCEPTED: {
     status: 'ACCEPTED',
     label: 'Order Accepted',
     description: 'The canteen has accepted your order',
     stepIndex: 1,
+    isTerminal: false,
   },
   PREPARING: {
     status: 'PREPARING',
     label: 'Preparing',
     description: 'Your food is being prepared',
     stepIndex: 2,
+    isTerminal: false,
   },
   READY_FOR_PICKUP: {
     status: 'READY_FOR_PICKUP',
     label: 'Ready for Pickup',
     description: 'Collect your order using your pickup token',
     stepIndex: 3,
+    isTerminal: false,
   },
   COMPLETED: {
     status: 'COMPLETED',
     label: 'Completed',
     description: 'Your order has been collected',
     stepIndex: 4,
+    isTerminal: true,
+  },
+  CANCELLED: {
+    status: 'CANCELLED',
+    label: 'Cancelled',
+    description: 'This order was cancelled before preparation started',
+    stepIndex: -1,
+    isTerminal: true,
+  },
+  REJECTED: {
+    status: 'REJECTED',
+    label: 'Rejected',
+    description: 'The canteen could not accept this order',
+    stepIndex: -1,
+    isTerminal: true,
   },
 };
 
 export const ORDER_NEXT_STATUS: Record<
-  PrototypeOrderStatus,
-  PrototypeOrderStatus | null
+  CanonicalOrderStatus,
+  CanonicalOrderStatus | null
 > = {
-  CONFIRMED: 'ACCEPTED',
+  PLACED: 'ACCEPTED',
   ACCEPTED: 'PREPARING',
   PREPARING: 'READY_FOR_PICKUP',
   READY_FOR_PICKUP: 'COMPLETED',
   COMPLETED: null,
+  CANCELLED: null,
+  REJECTED: null,
 };
 
 export const ORDER_NEXT_ACTION_LABEL: Record<
-  PrototypeOrderStatus,
+  CanonicalOrderStatus,
   string | null
 > = {
-  CONFIRMED: 'Accept Order',
+  PLACED: 'Accept Order',
   ACCEPTED: 'Start Preparing',
   PREPARING: 'Mark Ready for Pickup',
   READY_FOR_PICKUP: 'Mark Completed',
   COMPLETED: null,
+  CANCELLED: null,
+  REJECTED: null,
 };
 
 /**
- * Validates that an order transitions strictly one step forward in the lifecycle:
- * CONFIRMED -> ACCEPTED -> PREPARING -> READY_FOR_PICKUP -> COMPLETED.
- * Rejects stage skipping, backward transitions, and updates after COMPLETED.
+ * Simple, explicit cancellation eligibility rule:
+ * Students may cancel an order ONLY while status is PLACED or ACCEPTED
+ * (before kitchen preparation begins at PREPARING).
+ */
+export const CANCELLABLE_ORDER_STATUSES: readonly CanonicalOrderStatus[] = [
+  'PLACED',
+  'ACCEPTED',
+];
+
+/**
+ * Simple, explicit rejection eligibility rule:
+ * Canteen staff may reject an incoming order ONLY while it is PLACED.
+ */
+export const REJECTABLE_ORDER_STATUSES: readonly CanonicalOrderStatus[] = [
+  'PLACED',
+];
+
+export function isTerminalOrderStatus(status: CanonicalOrderStatus): boolean {
+  return ORDER_STATUS_META[status].isTerminal;
+}
+
+export function canCancelOrder(status: CanonicalOrderStatus): boolean {
+  return CANCELLABLE_ORDER_STATUSES.includes(status);
+}
+
+export function canRejectOrder(status: CanonicalOrderStatus): boolean {
+  return REJECTABLE_ORDER_STATUSES.includes(status);
+}
+
+/**
+ * Validates all legal lifecycle transitions:
+ * - Forward single-step: PLACED -> ACCEPTED -> PREPARING -> READY_FOR_PICKUP -> COMPLETED
+ * - Cancellation: PLACED | ACCEPTED -> CANCELLED
+ * - Rejection: PLACED -> REJECTED
+ * Rejects skipped stages, backward moves, and any move out of terminal states.
  */
 export function canTransitionOrderStatus(
-  currentStatus: PrototypeOrderStatus,
-  targetStatus: PrototypeOrderStatus
+  currentStatus: CanonicalOrderStatus,
+  targetStatus: CanonicalOrderStatus
 ): boolean {
+  if (isTerminalOrderStatus(currentStatus)) {
+    return false;
+  }
+  if (targetStatus === 'CANCELLED') {
+    return canCancelOrder(currentStatus);
+  }
+  if (targetStatus === 'REJECTED') {
+    return canRejectOrder(currentStatus);
+  }
   return ORDER_NEXT_STATUS[currentStatus] === targetStatus;
 }
 
 export type TransitionResult =
-  | { readonly ok: true; readonly nextStatus: PrototypeOrderStatus }
+  | { readonly ok: true; readonly nextStatus: CanonicalOrderStatus }
   | { readonly ok: false; readonly reason: string };
 
 export function advanceOrderStatus(
-  currentStatus: PrototypeOrderStatus,
-  requestedNextStatus?: PrototypeOrderStatus
+  currentStatus: CanonicalOrderStatus,
+  requestedNextStatus?: CanonicalOrderStatus
 ): TransitionResult {
-  const expectedNext = ORDER_NEXT_STATUS[currentStatus];
-  if (!expectedNext) {
+  if (isTerminalOrderStatus(currentStatus)) {
     return {
       ok: false,
-      reason: 'Completed orders cannot progress further.',
+      reason: `${ORDER_STATUS_META[currentStatus].label} orders are in a terminal state and cannot progress further.`,
     };
   }
 
+  const expectedNext = ORDER_NEXT_STATUS[currentStatus];
   const target = requestedNextStatus ?? expectedNext;
-  if (!canTransitionOrderStatus(currentStatus, target)) {
+
+  if (!target || !canTransitionOrderStatus(currentStatus, target)) {
     return {
       ok: false,
-      reason: `Invalid transition from ${currentStatus} to ${target}. Expected ${expectedNext}.`,
+      reason: `Invalid transition from ${currentStatus} to ${String(target)}. Expected ${String(expectedNext)}.`,
     };
   }
 
   return { ok: true, nextStatus: target };
+}
+
+export function cancelOrderStatus(
+  currentStatus: CanonicalOrderStatus
+): TransitionResult {
+  if (isTerminalOrderStatus(currentStatus)) {
+    return {
+      ok: false,
+      reason: `${ORDER_STATUS_META[currentStatus].label} orders cannot be cancelled.`,
+    };
+  }
+  if (!canCancelOrder(currentStatus)) {
+    return {
+      ok: false,
+      reason:
+        'Orders cannot be cancelled once food preparation has started.',
+    };
+  }
+  return { ok: true, nextStatus: 'CANCELLED' };
+}
+
+export function rejectOrderStatus(
+  currentStatus: CanonicalOrderStatus
+): TransitionResult {
+  if (isTerminalOrderStatus(currentStatus)) {
+    return {
+      ok: false,
+      reason: `${ORDER_STATUS_META[currentStatus].label} orders cannot be rejected.`,
+    };
+  }
+  if (!canRejectOrder(currentStatus)) {
+    return {
+      ok: false,
+      reason: 'Only newly placed orders awaiting acceptance can be rejected.',
+    };
+  }
+  return { ok: true, nextStatus: 'REJECTED' };
 }
 
 /**

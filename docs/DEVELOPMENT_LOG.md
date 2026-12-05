@@ -240,6 +240,16 @@
   - **Validation & Fixes:** Fixed two QA-discovered Zod 4 schema edge cases in `auth-validation.ts` (trimming `fullName` via `.pipe(studentSchema.shape.displayName)` to reject whitespace-only names, and using `.superRefine()` so password mismatch and unchecked Terms errors surface simultaneously).
   - **Independent QA (`emulator-5554` & `npx tsc --noEmit`):** TypeScript exited with code `0`; all 18 UI/validation/navigation/keyboard/back-button checks verified on `Medium_Phone_API_37.0` with 0 `ReactNativeJS` errors in `logcat`. Backend Supabase integration remains pending (S5).
 
+### Student App S3: Discovery, Edge Cases, Order Lifecycle, Help & Draft Legal
+* **Date:** 2026-12-06
+* **Summary:**
+  - **Canonical Lifecycle Unification (`packages/shared/src/order-lifecycle.ts`, `schemas/common.ts`, `schemas/order.ts`, `apps/business-dashboard`):** Reconciled `orderStatusSchema` and `order-lifecycle.ts` around canonical uppercase statuses (`PLACED → ACCEPTED → PREPARING → READY_FOR_PICKUP → COMPLETED`, plus terminal `CANCELLED` and `REJECTED`), adding explicit `canCancelOrder` (`PLACED`/`ACCEPTED`), `canRejectOrder` (`PLACED`), `cancelOrderStatus`, `rejectOrderStatus`, and terminal-state protection. Updated Business Dashboard sample orders and filters from `'CONFIRMED'` to `'PLACED'`.
+  - **Canteen Discovery Hardening (`src/data/sample-catalog.ts`, `(tabs)/index.tsx`, `canteen/[id].tsx`):** Added sample operating hours, safe `"Hours unavailable (sample)"` fallback when missing (`Chai & Chaat Hub`), visually muted closed canteen state (`Mechanical Wing Tuck Shop`) with disabled item controls, `unavailableReason` display for sold-out items, zero-result search empty state, and missing-canteen guard.
+  - **Cart & Checkout Edge Cases (`src/storage/cart-persistence.ts`, `src/state/cart-context.tsx`, `cart.tsx`, `checkout.tsx`):** Created `CartPersistenceAdapter` / `inMemoryCartPersistence` abstraction documenting deferred S5 disk persistence (no new packages installed), enforced `MAX_CART_ITEM_QUANTITY = 10`, added `validateCartForCheckout()` blocking closed canteens and unavailable items, and preserved integer-paise math and duplicate-submit protection.
+  - **Order Tracking, Cancellation & Rejection (`order-confirmation.tsx`, `order-tracking.tsx`, `(tabs)/orders.tsx`):** Migrated student orders to canonical `'PLACED'` initial status, added pre-preparation Student Cancel Order confirmation flow (in-memory only), `"Simulate Canteen Rejection"` (`PLACED` only), dedicated `CANCELLED`/`REJECTED` terminal banners, and Active vs Past & Closed Orders separation.
+  - **Help, Draft Legal & Auth Feedback (`help.tsx`, `legal/terms.tsx`, `legal/privacy.tsx`, `profile.tsx`, `auth-service.ts`, `(auth)/*`):** Built Help & Support (5-step pickup guide, expandable FAQ, honest S5 contact placeholder with no fabricated contacts) and Draft Terms / Privacy screens prominently flagged as drafts pending review/S5, wired navigation from Profile and Auth screens, and polished S5-pending auth messages.
+  - **Validation:** Node lifecycle assertion script, `npx --no-install tsc --noEmit` (student app + business dashboard), `npm run build` (business dashboard), live Android Studio emulator (`emulator-5554`) UI walkthrough, hardware back tests, and `adb logcat` error check all passed cleanly.
+
 ---
 
 ## 3. Work In Progress & Next Steps

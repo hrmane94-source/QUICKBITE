@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ALL_ORDER_STATUSES } from '../order-lifecycle';
 
 // =============================================================================
 // Primitive Schemas
@@ -22,15 +23,7 @@ export const currencySchema = z
 // Domain Enums
 // =============================================================================
 
-export const orderStatusSchema = z.enum([
-  'placed',
-  'accepted',
-  'preparing',
-  'ready',
-  'completed',
-  'cancelled',
-  'rejected',
-]);
+export const orderStatusSchema = z.enum(ALL_ORDER_STATUSES);
 
 export const verificationStatusSchema = z.enum([
   'not_started',

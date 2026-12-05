@@ -451,6 +451,7 @@ body,
   white-space: nowrap;
 }
 
+.status-badge--placed,
 .status-badge--confirmed {
   background: #fee2e2;
   color: #991b1b;

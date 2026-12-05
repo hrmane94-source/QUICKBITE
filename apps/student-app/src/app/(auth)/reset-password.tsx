@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -113,15 +114,15 @@ export default function ResetPasswordScreen() {
                 </View>
                 <View style={styles.linkNoticeTextWrap}>
                   <Text style={styles.linkNoticeTitle}>
-                    No Active Recovery Deep Link
+                    Password Update Coming Soon (S5)
                   </Text>
                   <Text style={styles.linkNoticeDesc}>
-                    No recovery token was detected from a{' '}
+                    No active recovery link (
                     <Text style={styles.monoText}>
                       quickbite://reset-password
-                    </Text>{' '}
-                    deep link. Password updates require a valid Supabase Auth
-                    recovery link (scheduled for S5).
+                    </Text>
+                    ) was detected. Password updates connect via Supabase Auth in
+                    milestone S5, and no password will be changed here.
                   </Text>
                 </View>
               </View>
@@ -133,8 +134,8 @@ export default function ResetPasswordScreen() {
                   color={ColorTokens.brand.primary}
                 />
                 <Text style={styles.tokenActiveText}>
-                  Recovery link token detected. Submitting will verify against
-                  Supabase Auth once S5 is connected.
+                  Recovery link detected (S5 preview). Live verification connects
+                  with Supabase Auth in milestone S5; no password is updated yet.
                 </Text>
               </View>
             )}
@@ -188,13 +189,25 @@ export default function ResetPasswordScreen() {
               />
 
               <PrimaryAuthButton
-                title="Return to Sign In"
+                title="Back to Sign In"
                 variant="secondary"
                 onPress={() => {
                   clearFeedback();
                   router.replace('/(auth)/login');
                 }}
               />
+
+              <Pressable
+                onPress={() => {
+                  clearFeedback();
+                  router.replace('/(auth)/welcome');
+                }}
+                style={styles.backWelcomeBtn}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Back to Welcome">
+                <Text style={styles.backWelcomeLink}>Back to Welcome</Text>
+              </Pressable>
             </View>
           </View>
         </ScrollView>
@@ -284,5 +297,14 @@ const styles = StyleSheet.create({
   },
   actionsGroup: {
     gap: 12,
+  },
+  backWelcomeBtn: {
+    alignSelf: 'center',
+    paddingVertical: 4,
+  },
+  backWelcomeLink: {
+    color: ColorTokens.text.secondary,
+    fontSize: 13.5,
+    fontWeight: '700',
   },
 });

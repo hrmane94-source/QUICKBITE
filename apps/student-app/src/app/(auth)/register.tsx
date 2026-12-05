@@ -1,8 +1,7 @@
-import { router, useFocusEffect } from 'expo-router';
+import { type Href, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -28,31 +27,6 @@ import {
   validateWithSchema,
 } from '@/utils/auth-validation';
 
-type LegalDocKey = 'terms' | 'privacy';
-
-const LEGAL_COPY: Record<
-  LegalDocKey,
-  { title: string; subtitle: string; body: string[] }
-> = {
-  terms: {
-    title: 'Terms of Service',
-    subtitle: 'QuickBite Student Ordering Prototype',
-    body: [
-      'QuickBite lets students pre-order meals and snacks from campus canteens and collect orders with a digital pickup token.',
-      'Orders are subject to canteen availability and confirmation. Full legal terms will apply when live campus ordering opens in S5.',
-    ],
-  },
-  privacy: {
-    title: 'Privacy Policy',
-    subtitle: 'Data Minimization & Campus Privacy',
-    body: [
-      'We only ask for your full name, email address, and campus selection to personalize your canteen menu and pickup orders.',
-      'QuickBite never collects Aadhaar numbers, government IDs, or unnecessary student IDs.',
-      'Backend account creation is scheduled for Supabase Auth (S5); no user data is persisted in this prototype.',
-    ],
-  },
-};
-
 export default function RegisterScreen() {
   const insets = useSafeAreaInsets();
   const {
@@ -69,12 +43,10 @@ export default function RegisterScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [legalDoc, setLegalDoc] = useState<LegalDocKey | null>(null);
 
   const selectedCampus = selectedCollegeId
     ? getCampusById(selectedCollegeId)
     : null;
-  const activeDoc = legalDoc ? LEGAL_COPY[legalDoc] : null;
 
   useFocusEffect(
     useCallback(() => {
@@ -157,6 +129,26 @@ export default function RegisterScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           <View style={styles.formContainer}>
+            <View style={styles.noticeCard}>
+              <View style={styles.noticeIcon}>
+                <AppIcon
+                  name="shield"
+                  size={18}
+                  color={ColorTokens.brand.primary}
+                />
+              </View>
+              <View style={styles.noticeTextWrap}>
+                <Text style={styles.noticeTitle}>
+                  Account Creation Coming Soon (S5)
+                </Text>
+                <Text style={styles.noticeDesc}>
+                  This registration screen previews field validation and campus
+                  selection. Supabase backend connects in S5, so no account is
+                  created or stored yet.
+                </Text>
+              </View>
+            </View>
+
             <FormErrorMessage message={authError} variant="banner" />
 
             <View style={styles.fieldsCard}>
@@ -331,16 +323,16 @@ export default function RegisterScreen() {
                       I agree to the{' '}
                       <Text
                         style={styles.termsLink}
-                        onPress={() => setLegalDoc('terms')}>
+                        onPress={() => router.push('/legal/terms' as Href)}>
                         Terms of Service
                       </Text>{' '}
                       and{' '}
                       <Text
                         style={styles.termsLink}
-                        onPress={() => setLegalDoc('privacy')}>
+                        onPress={() => router.push('/legal/privacy' as Href)}>
                         Privacy Policy
-                      </Text>
-                      .
+                      </Text>{' '}
+                      (Draft).
                     </Text>
                   </View>
                 </View>
@@ -354,66 +346,35 @@ export default function RegisterScreen() {
               loading={isLoading}
             />
 
-            <View style={styles.footerRow}>
-              <Text style={styles.footerText}>Already have an account? </Text>
+            <View style={styles.footerLinks}>
+              <View style={styles.footerRow}>
+                <Text style={styles.footerText}>Already have an account? </Text>
+                <Pressable
+                  onPress={() => {
+                    clearFeedback();
+                    router.push('/(auth)/login');
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Sign In">
+                  <Text style={styles.footerLink}>Sign In</Text>
+                </Pressable>
+              </View>
+
               <Pressable
                 onPress={() => {
                   clearFeedback();
-                  router.push('/(auth)/login');
+                  router.replace('/(auth)/welcome');
                 }}
                 hitSlop={8}
                 accessibilityRole="button"
-                accessibilityLabel="Sign In">
-                <Text style={styles.footerLink}>Sign In</Text>
+                accessibilityLabel="Back to Welcome">
+                <Text style={styles.backWelcomeLink}>Back to Welcome</Text>
               </Pressable>
             </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
-
-      <Modal
-        visible={activeDoc !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setLegalDoc(null)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <View style={styles.modalTitleWrap}>
-                <Text style={styles.modalTitle}>{activeDoc?.title}</Text>
-                <Text style={styles.modalSubtitle}>{activeDoc?.subtitle}</Text>
-              </View>
-              <Pressable
-                onPress={() => setLegalDoc(null)}
-                style={({ pressed }) => [
-                  styles.modalCloseBtn,
-                  pressed && styles.pressed,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Close legal preview">
-                <AppIcon
-                  name="close"
-                  size={18}
-                  color={ColorTokens.brand.textPrimary}
-                />
-              </Pressable>
-            </View>
-
-            <View style={styles.modalBody}>
-              {activeDoc?.body.map((paragraph, idx) => (
-                <Text key={idx} style={styles.modalParagraph}>
-                  {paragraph}
-                </Text>
-              ))}
-            </View>
-
-            <PrimaryAuthButton
-              title="Close"
-              onPress={() => setLegalDoc(null)}
-            />
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }
@@ -436,6 +397,38 @@ const styles = StyleSheet.create({
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
     gap: 18,
+  },
+  noticeCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    backgroundColor: ColorTokens.brand.accentSoft,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: ColorTokens.brand.accent,
+    padding: 14,
+  },
+  noticeIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: ColorTokens.surface.cardLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  noticeTextWrap: {
+    flex: 1,
+    gap: 3,
+  },
+  noticeTitle: {
+    color: ColorTokens.brand.primary,
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  noticeDesc: {
+    color: ColorTokens.brand.primary,
+    fontSize: 12.5,
+    lineHeight: 18,
   },
   fieldsCard: {
     backgroundColor: ColorTokens.surface.cardLight,
@@ -539,11 +532,15 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textDecorationLine: 'underline',
   },
+  footerLinks: {
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 6,
+  },
   footerRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: 6,
   },
   footerText: {
     color: ColorTokens.text.secondary,
@@ -554,60 +551,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
   },
-  pressed: {
-    opacity: 0.84,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(13, 26, 25, 0.56)',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    alignSelf: 'center',
-    backgroundColor: ColorTokens.brand.background,
-    borderRadius: Radii.xl,
-    borderWidth: 1,
-    borderColor: ColorTokens.surface.divider,
-    padding: 20,
-    gap: 16,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  modalTitleWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  modalTitle: {
-    color: ColorTokens.brand.textPrimary,
-    fontSize: 20,
-    fontWeight: '800',
-  },
-  modalSubtitle: {
-    color: ColorTokens.text.secondary,
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  modalCloseBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: ColorTokens.surface.cardElevated,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalBody: {
-    gap: 10,
-  },
-  modalParagraph: {
+  backWelcomeLink: {
     color: ColorTokens.text.secondary,
     fontSize: 13.5,
-    lineHeight: 20,
+    fontWeight: '700',
+  },
+  pressed: {
+    opacity: 0.84,
   },
 });

@@ -1,3 +1,4 @@
+import { formatPaiseToInr } from '@quickbite/shared';
 import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -5,8 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '@/components/app-icon';
 import { FoodThumbnail } from '@/components/food-thumbnail';
 import { ColorTokens, Radii } from '@/constants/theme';
-import { formatRupeesFromPaise } from '@/data/sample-catalog';
-import { useCart } from '@/state/cart-context';
+import { MAX_CART_ITEM_QUANTITY, useCart } from '@/state/cart-context';
+import { inMemoryCartPersistence } from '@/storage/cart-persistence';
 
 export default function CartScreen() {
   const insets = useSafeAreaInsets();
@@ -21,7 +22,11 @@ export default function CartScreen() {
     decrementItem,
     removeItem,
     clearCart,
+    validateCartForCheckout,
   } = useCart();
+
+  const validation = validateCartForCheckout();
+  const canCheckout = validation.ok;
 
   return (
     <View style={[styles.screen, { paddingTop: Math.max(insets.top + 8, 18) }]}>
@@ -67,9 +72,14 @@ export default function CartScreen() {
           </Text>
           <Pressable
             onPress={() => router.replace('/')}
-            style={({ pressed }) => [styles.primaryBtn, styles.emptyCta, pressed && styles.pressed]}>
-            <Text style={styles.primaryBtnText}>Continue shopping</Text>
+            style={({ pressed }) => [styles.primaryBtn, styles.emptyCta, pressed && styles.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Browse Canteens">
+            <Text style={styles.primaryBtnText}>Browse Canteens</Text>
           </Pressable>
+          <Text style={styles.sessionNoticeEmpty}>
+            {inMemoryCartPersistence.modeLabel}
+          </Text>
         </View>
       ) : (
         <>
@@ -77,6 +87,21 @@ export default function CartScreen() {
             style={styles.scroll}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}>
+            {/* Cart Validation Warning Banner */}
+            {!validation.ok && (
+              <View style={styles.warningBanner} accessibilityRole="alert">
+                <AppIcon name="error" size={18} color="#991B1B" />
+                <View style={styles.warningTextWrap}>
+                  <Text style={styles.warningTitle}>
+                    {validation.isCanteenClosed
+                      ? 'Canteen currently closed'
+                      : 'Cart needs attention'}
+                  </Text>
+                  <Text style={styles.warningBody}>{validation.reason}</Text>
+                </View>
+              </View>
+            )}
+
             {/* Selected Canteen Summary Card */}
             {cartCanteen && (
               <Pressable
@@ -89,7 +114,14 @@ export default function CartScreen() {
                     <AppIcon name="storefront" size={22} color={ColorTokens.brand.primary} />
                   </View>
                   <View style={styles.canteenTextWrap}>
-                    <Text style={styles.canteenName}>{cartCanteen.name}</Text>
+                    <View style={styles.canteenTitleRow}>
+                      <Text style={styles.canteenName}>{cartCanteen.name}</Text>
+                      {cartCanteen.isOpen === false && (
+                        <View style={styles.closedBadge}>
+                          <Text style={styles.closedBadgeText}>Closed</Text>
+                        </View>
+                      )}
+                    </View>
                     <View style={styles.pickupRow}>
                       <AppIcon name="clock" size={13} color={ColorTokens.brand.primary} />
                       <Text style={styles.pickupText}>
@@ -104,62 +136,108 @@ export default function CartScreen() {
 
             {/* Cart Line Items */}
             <View style={styles.itemsList}>
-              {cartItems.map(({ item, quantity, lineTotalPaise }, idx) => (
-                <View
-                  key={item.id}
-                  style={[
-                    styles.itemRow,
-                    idx < cartItems.length - 1 && styles.itemRowDivider,
-                  ]}>
-                  <FoodThumbnail
-                    variant={item.visualVariant}
-                    isVeg={item.isVeg}
-                    size={76}
-                  />
+              {cartItems.map(({ item, quantity, lineTotalPaise }, idx) => {
+                const isAtMax = quantity >= MAX_CART_ITEM_QUANTITY;
+                const isUnavailable =
+                  !item.isAvailable ||
+                  (!validation.ok &&
+                    validation.unavailableItemIds.includes(item.id));
 
-                  <View style={styles.itemMiddle}>
-                    <Text style={styles.itemTitle} numberOfLines={1}>
-                      {item.name}
-                    </Text>
-                    <Text style={styles.unitHint}>
-                      {formatRupeesFromPaise(item.pricePaise)} each
-                    </Text>
-                    <Text style={styles.itemPrice}>
-                      {formatRupeesFromPaise(lineTotalPaise)}
-                    </Text>
-                  </View>
+                return (
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.itemRow,
+                      idx < cartItems.length - 1 && styles.itemRowDivider,
+                    ]}>
+                    <FoodThumbnail
+                      variant={item.visualVariant}
+                      isVeg={item.isVeg}
+                      size={76}
+                      muted={isUnavailable}
+                    />
 
-                  <View style={styles.itemRight}>
-                    <Pressable
-                      onPress={() => removeItem(item.id)}
-                      hitSlop={8}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Remove ${item.name}`}>
-                      <AppIcon name="close" size={18} color={ColorTokens.text.secondary} />
-                    </Pressable>
+                    <View style={styles.itemMiddle}>
+                      <View style={styles.itemTitleRow}>
+                        <Text
+                          style={[
+                            styles.itemTitle,
+                            isUnavailable && styles.itemTitleMuted,
+                          ]}
+                          numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                        {isUnavailable && (
+                          <View style={styles.unavailableChip}>
+                            <Text style={styles.unavailableChipText}>
+                              Unavailable
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={styles.unitHint}>
+                        {formatPaiseToInr(item.pricePaise)} each • Max{' '}
+                        {MAX_CART_ITEM_QUANTITY} per item
+                      </Text>
+                      <Text style={styles.itemPrice}>
+                        {formatPaiseToInr(lineTotalPaise)}
+                      </Text>
+                    </View>
 
-                    <View style={styles.stepper}>
+                    <View style={styles.itemRight}>
                       <Pressable
-                        onPress={() => decrementItem(item.id)}
-                        hitSlop={6}
-                        style={styles.stepperBtn}
+                        onPress={() => removeItem(item.id)}
+                        hitSlop={8}
                         accessibilityRole="button"
-                        accessibilityLabel={`Decrease ${item.name} quantity`}>
-                        <AppIcon name="remove" size={15} color={ColorTokens.brand.primary} />
+                        accessibilityLabel={`Remove ${item.name}`}>
+                        <AppIcon name="close" size={18} color={ColorTokens.text.secondary} />
                       </Pressable>
-                      <Text style={styles.stepperCount}>{quantity}</Text>
-                      <Pressable
-                        onPress={() => incrementItem(item.id)}
-                        hitSlop={6}
-                        style={styles.stepperBtn}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Increase ${item.name} quantity`}>
-                        <AppIcon name="add" size={15} color={ColorTokens.brand.primary} />
-                      </Pressable>
+
+                      <View style={styles.stepper}>
+                        <Pressable
+                          onPress={() => decrementItem(item.id)}
+                          hitSlop={6}
+                          style={styles.stepperBtn}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Decrease ${item.name} quantity`}>
+                          <AppIcon name="remove" size={15} color={ColorTokens.brand.primary} />
+                        </Pressable>
+                        <Text style={styles.stepperCount}>{quantity}</Text>
+                        <Pressable
+                          onPress={() => incrementItem(item.id)}
+                          disabled={isAtMax || isUnavailable}
+                          hitSlop={6}
+                          style={[
+                            styles.stepperBtn,
+                            (isAtMax || isUnavailable) && styles.stepperBtnDisabled,
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityState={{ disabled: isAtMax || isUnavailable }}
+                          accessibilityLabel={`Increase ${item.name} quantity`}>
+                          <AppIcon
+                            name="add"
+                            size={15}
+                            color={
+                              isAtMax || isUnavailable
+                                ? ColorTokens.text.muted
+                                : ColorTokens.brand.primary
+                            }
+                          />
+                        </Pressable>
+                      </View>
                     </View>
                   </View>
-                </View>
-              ))}
+                );
+              })}
+            </View>
+
+            {/* Subtle Session Persistence Notice */}
+            <View style={styles.sessionBanner}>
+              <AppIcon name="shield" size={14} color={ColorTokens.text.secondary} />
+              <Text style={styles.sessionBannerText}>
+                Session memory cart — disk persistence coming in S5 (
+                {inMemoryCartPersistence.modeLabel})
+              </Text>
             </View>
           </ScrollView>
 
@@ -175,14 +253,14 @@ export default function CartScreen() {
                   Subtotal ({totalItems} {totalItems === 1 ? 'item' : 'items'})
                 </Text>
                 <Text style={styles.billValue}>
-                  {formatRupeesFromPaise(subtotalPaise)}
+                  {formatPaiseToInr(subtotalPaise)}
                 </Text>
               </View>
 
               <View style={styles.billRow}>
                 <Text style={styles.billLabel}>Sample charges</Text>
                 <Text style={styles.billValue}>
-                  {formatRupeesFromPaise(chargesPaise)}
+                  {formatPaiseToInr(chargesPaise)}
                 </Text>
               </View>
 
@@ -191,17 +269,29 @@ export default function CartScreen() {
               <View style={styles.billRow}>
                 <Text style={styles.totalLabel}>Final payable (sample)</Text>
                 <Text style={styles.totalValue}>
-                  {formatRupeesFromPaise(totalPaise)}
+                  {formatPaiseToInr(totalPaise)}
                 </Text>
               </View>
             </View>
 
             <Pressable
-              onPress={() => router.push('/checkout')}
-              style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+              onPress={() => {
+                if (canCheckout) {
+                  router.push('/checkout');
+                }
+              }}
+              disabled={!canCheckout}
+              style={({ pressed }) => [
+                styles.primaryBtn,
+                !canCheckout && styles.primaryBtnDisabled,
+                pressed && canCheckout && styles.pressed,
+              ]}
               accessibilityRole="button"
-              accessibilityLabel="Proceed to checkout">
-              <Text style={styles.primaryBtnText}>Proceed to Checkout</Text>
+              accessibilityState={{ disabled: !canCheckout }}
+              accessibilityLabel="Proceed to Checkout">
+              <Text style={styles.primaryBtnText}>
+                {canCheckout ? 'Proceed to Checkout' : 'Resolve Cart Issues to Checkout'}
+              </Text>
             </Pressable>
           </View>
         </>
@@ -283,6 +373,32 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 16,
   },
+  warningBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    borderRadius: Radii.md,
+    padding: 12,
+    marginBottom: 12,
+  },
+  warningTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  warningTitle: {
+    color: '#991B1B',
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  warningBody: {
+    color: '#7F1D1D',
+    fontSize: 12.5,
+    lineHeight: 17.5,
+    fontWeight: '500',
+  },
   canteenCard: {
     backgroundColor: ColorTokens.brand.accentSoft,
     borderRadius: Radii.md,
@@ -310,9 +426,25 @@ const styles = StyleSheet.create({
   canteenTextWrap: {
     flex: 1,
   },
+  canteenTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   canteenName: {
     color: ColorTokens.brand.textPrimary,
     fontSize: 17,
+    fontWeight: '800',
+  },
+  closedBadge: {
+    backgroundColor: '#FEE2E2',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  closedBadgeText: {
+    color: '#991B1B',
+    fontSize: 11,
     fontWeight: '800',
   },
   pickupRow: {
@@ -343,14 +475,34 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
+  itemTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   itemTitle: {
     color: ColorTokens.brand.textPrimary,
     fontSize: 16.5,
     fontWeight: '700',
+    flexShrink: 1,
+  },
+  itemTitleMuted: {
+    color: ColorTokens.text.muted,
+  },
+  unavailableChip: {
+    backgroundColor: '#FEE2E2',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  unavailableChipText: {
+    color: '#991B1B',
+    fontSize: 10.5,
+    fontWeight: '800',
   },
   unitHint: {
     color: ColorTokens.text.secondary,
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '500',
   },
   itemPrice: {
@@ -380,12 +532,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  stepperBtnDisabled: {
+    opacity: 0.4,
+  },
   stepperCount: {
     color: ColorTokens.brand.primary,
     fontSize: 15,
     fontWeight: '800',
     minWidth: 16,
     textAlign: 'center',
+  },
+  sessionBanner: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: ColorTokens.surface.cardElevated,
+    borderWidth: 1,
+    borderColor: ColorTokens.surface.divider,
+    borderRadius: Radii.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  sessionBannerText: {
+    flex: 1,
+    color: ColorTokens.text.secondary,
+    fontSize: 11.5,
+    fontWeight: '600',
+    lineHeight: 16,
   },
   bottomFooter: {
     paddingHorizontal: 20,
@@ -439,12 +613,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  primaryBtnDisabled: {
+    backgroundColor: ColorTokens.text.muted,
+    opacity: 0.72,
+  },
   emptyCta: {
     paddingHorizontal: 28,
   },
   primaryBtnText: {
     color: '#FAF9F4',
-    fontSize: 17,
+    fontSize: 16.5,
     fontWeight: '800',
   },
   emptyState: {
@@ -476,113 +654,13 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     marginBottom: 6,
   },
+  sessionNoticeEmpty: {
+    color: ColorTokens.text.muted,
+    fontSize: 11.5,
+    textAlign: 'center',
+    marginTop: 6,
+  },
   pressed: {
     opacity: 0.85,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(7, 59, 58, 0.45)',
-    justifyContent: 'center',
-    padding: 22,
-  },
-  modalCard: {
-    backgroundColor: ColorTokens.brand.background,
-    borderRadius: Radii.lg,
-    padding: 18,
-    gap: 12,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  modalTitle: {
-    color: ColorTokens.brand.textPrimary,
-    fontSize: 19,
-    fontWeight: '800',
-  },
-  modalNotice: {
-    backgroundColor: ColorTokens.brand.accentSoft,
-    borderRadius: Radii.md,
-    padding: 12,
-  },
-  modalNoticeText: {
-    color: ColorTokens.brand.primary,
-    fontSize: 12.5,
-    lineHeight: 18,
-    fontWeight: '600',
-  },
-  modalSummary: {
-    backgroundColor: ColorTokens.surface.cardLight,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: ColorTokens.surface.divider,
-    padding: 12,
-    gap: 8,
-  },
-  modalCanteen: {
-    color: ColorTokens.brand.primary,
-    fontSize: 13.5,
-    fontWeight: '700',
-    marginBottom: 2,
-  },
-  modalLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  modalLineText: {
-    color: ColorTokens.brand.textPrimary,
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  modalLinePrice: {
-    color: ColorTokens.brand.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  modalDivider: {
-    height: 1,
-    backgroundColor: ColorTokens.surface.divider,
-    marginVertical: 2,
-  },
-  modalTotalLabel: {
-    color: ColorTokens.brand.textPrimary,
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  modalTotalValue: {
-    color: ColorTokens.brand.primary,
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 2,
-  },
-  modalBtnFlex: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: Radii.md,
-    alignItems: 'center',
-  },
-  secondaryModalBtn: {
-    backgroundColor: ColorTokens.brand.primary,
-  },
-  secondaryModalBtnText: {
-    color: '#FAF9F4',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  clearModalBtn: {
-    backgroundColor: ColorTokens.surface.cardElevated,
-    borderWidth: 1,
-    borderColor: ColorTokens.surface.divider,
-  },
-  clearModalBtnText: {
-    color: ColorTokens.brand.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
   },
 });

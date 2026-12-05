@@ -1,3 +1,4 @@
+import { formatPaiseToInr } from '@quickbite/shared';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -12,7 +13,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ColorTokens, Radii } from '@/constants/theme';
-import { formatRupeesFromPaise } from '@/data/sample-catalog';
 import { type SamplePaymentMethod, useCart } from '@/state/cart-context';
 
 export default function CheckoutScreen() {
@@ -24,12 +24,14 @@ export default function CheckoutScreen() {
     subtotalPaise,
     chargesPaise,
     totalPaise,
+    validateCartForCheckout,
     placeOrder,
   } = useCart();
 
   const [paymentMethod, setPaymentMethod] =
     useState<SamplePaymentMethod>('PAY_AT_COUNTER');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const submittingRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -41,23 +43,33 @@ export default function CheckoutScreen() {
     };
   }, []);
 
+  const validation = validateCartForCheckout();
+  const isCartBlocked = cartItems.length === 0 || !cartCanteen || !validation.ok;
+
   const handlePlaceOrder = () => {
     if (submittingRef.current || isSubmitting) return;
-    if (cartItems.length === 0 || !cartCanteen) return;
 
+    const currentValidation = validateCartForCheckout();
+    if (!currentValidation.ok) {
+      setSubmitError(currentValidation.reason);
+      return;
+    }
+
+    setSubmitError(null);
     submittingRef.current = true;
     setIsSubmitting(true);
 
     timerRef.current = setTimeout(() => {
-      const createdOrder = placeOrder(paymentMethod);
-      if (createdOrder) {
+      const result = placeOrder(paymentMethod);
+      if (result.ok) {
         router.replace({
           pathname: '/order-confirmation',
-          params: { orderId: createdOrder.id },
+          params: { orderId: result.order.id },
         });
       } else {
         submittingRef.current = false;
         setIsSubmitting(false);
+        setSubmitError(result.reason);
       }
     }, 320);
   };
@@ -82,19 +94,41 @@ export default function CheckoutScreen() {
         </View>
       </View>
 
-      {cartItems.length === 0 || !cartCanteen ? (
+      {isCartBlocked ? (
         <View style={styles.emptyState}>
-          <View style={styles.emptyIconCircle}>
-            <AppIcon name="bag" size={28} color={ColorTokens.brand.primary} />
+          <View
+            style={[
+              styles.emptyIconCircle,
+              cartItems.length > 0 && styles.blockedIconCircle,
+            ]}>
+            <AppIcon
+              name={cartItems.length > 0 ? 'error' : 'bag'}
+              size={28}
+              color={
+                cartItems.length > 0 ? '#991B1B' : ColorTokens.brand.primary
+              }
+            />
           </View>
-          <Text style={styles.emptyTitle}>Your cart is empty</Text>
+          <Text style={styles.emptyTitle}>
+            {cartItems.length === 0
+              ? 'Your cart is empty'
+              : 'Checkout unavailable'}
+          </Text>
           <Text style={styles.emptySub}>
-            Add at least one item from a campus canteen before placing a sample order.
+            {validation.ok
+              ? 'Add at least one item from a campus canteen before placing a sample order.'
+              : validation.reason}
           </Text>
           <Pressable
-            onPress={() => router.replace('/')}
-            style={({ pressed }) => [styles.primaryBtn, styles.emptyCta, pressed && styles.pressed]}>
-            <Text style={styles.primaryBtnText}>Browse canteens</Text>
+            onPress={() => router.replace('/cart')}
+            style={({ pressed }) => [
+              styles.primaryBtn,
+              styles.emptyCta,
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Back to Cart">
+            <Text style={styles.primaryBtnText}>Back to Cart</Text>
           </Pressable>
         </View>
       ) : (
@@ -103,6 +137,21 @@ export default function CheckoutScreen() {
             style={styles.scroll}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}>
+            {/* Honest Prototype Notice */}
+            <View style={styles.prototypeNotice}>
+              <AppIcon name="shield" size={16} color={ColorTokens.brand.primary} />
+              <Text style={styles.prototypeNoticeText}>
+                In-memory prototype — not sent to a live canteen
+              </Text>
+            </View>
+
+            {submitError ? (
+              <View style={styles.errorBanner} accessibilityRole="alert">
+                <AppIcon name="error" size={16} color="#991B1B" />
+                <Text style={styles.errorBannerText}>{submitError}</Text>
+              </View>
+            ) : null}
+
             {/* Pickup Information */}
             <View style={styles.sectionCard}>
               <View style={styles.sectionHeaderRow}>
@@ -128,7 +177,7 @@ export default function CheckoutScreen() {
               </View>
 
               <Text style={styles.pickupExplain}>
-                You will receive a digital pickup token right after confirming. Show the token at the canteen counter when your order is ready.
+                You will receive a digital pickup token after placing this sample order. Show the token at the canteen counter once ready.
               </Text>
             </View>
 
@@ -156,11 +205,11 @@ export default function CheckoutScreen() {
                         {quantity} × {item.name}
                       </Text>
                       <Text style={styles.summaryUnitPrice}>
-                        {formatRupeesFromPaise(item.pricePaise)} each
+                        {formatPaiseToInr(item.pricePaise)} each
                       </Text>
                     </View>
                     <Text style={styles.summaryLineTotal}>
-                      {formatRupeesFromPaise(lineTotalPaise)}
+                      {formatPaiseToInr(lineTotalPaise)}
                     </Text>
                   </View>
                 ))}
@@ -170,20 +219,20 @@ export default function CheckoutScreen() {
                 <View style={styles.totalRow}>
                   <Text style={styles.totalLabel}>Subtotal</Text>
                   <Text style={styles.totalValue}>
-                    {formatRupeesFromPaise(subtotalPaise)}
+                    {formatPaiseToInr(subtotalPaise)}
                   </Text>
                 </View>
                 <View style={styles.totalRow}>
                   <Text style={styles.totalLabel}>Sample charges</Text>
                   <Text style={styles.totalValue}>
-                    {formatRupeesFromPaise(chargesPaise)}
+                    {formatPaiseToInr(chargesPaise)}
                   </Text>
                 </View>
                 <View style={styles.totalsDivider} />
                 <View style={styles.totalRow}>
                   <Text style={styles.finalLabel}>Final payable (sample)</Text>
                   <Text style={styles.finalValue}>
-                    {formatRupeesFromPaise(totalPaise)}
+                    {formatPaiseToInr(totalPaise)}
                   </Text>
                 </View>
               </View>
@@ -195,7 +244,7 @@ export default function CheckoutScreen() {
                 <View style={styles.sectionIconBox}>
                   <AppIcon name="wallet" size={18} color={ColorTokens.brand.primary} />
                 </View>
-                <Text style={styles.sectionTitle}>Payment Method</Text>
+                <Text style={styles.sectionTitle}>Payment Method (Prototype)</Text>
               </View>
 
               <Pressable
@@ -210,7 +259,12 @@ export default function CheckoutScreen() {
                 <View style={styles.paymentOptionLeft}>
                   <AppIcon name="payments" size={20} color={ColorTokens.brand.primary} />
                   <View style={styles.paymentTextWrap}>
-                    <Text style={styles.paymentTitle}>Pay at Counter</Text>
+                    <View style={styles.paymentTitleRow}>
+                      <Text style={styles.paymentTitle}>Pay at Counter</Text>
+                      <View style={styles.simBadge}>
+                        <Text style={styles.simBadgeText}>Sample</Text>
+                      </View>
+                    </View>
                     <Text style={styles.paymentSub}>
                       Pay directly when collecting your order at the canteen counter.
                     </Text>
@@ -268,7 +322,7 @@ export default function CheckoutScreen() {
             <View style={styles.amountBar}>
               <Text style={styles.amountBarLabel}>Final amount (sample)</Text>
               <Text style={styles.amountBarValue}>
-                {formatRupeesFromPaise(totalPaise)}
+                {formatPaiseToInr(totalPaise)}
               </Text>
             </View>
 
@@ -281,11 +335,12 @@ export default function CheckoutScreen() {
                 pressed && !isSubmitting && styles.pressed,
               ]}
               accessibilityRole="button"
-              accessibilityLabel={`Place sample order for ${formatRupeesFromPaise(totalPaise)}`}>
+              accessibilityState={{ disabled: isSubmitting }}
+              accessibilityLabel={`Place sample order for ${formatPaiseToInr(totalPaise)}`}>
               {isSubmitting ? (
                 <View style={styles.loadingRow}>
                   <ActivityIndicator size="small" color="#FAF9F4" />
-                  <Text style={styles.primaryBtnText}>Confirming order...</Text>
+                  <Text style={styles.primaryBtnText}>Placing order...</Text>
                 </View>
               ) : (
                 <Text style={styles.primaryBtnText}>Place Order</Text>
@@ -342,6 +397,40 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingBottom: 20,
     gap: 14,
+  },
+  prototypeNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: ColorTokens.brand.accentSoft,
+    borderRadius: Radii.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: ColorTokens.brand.accent,
+  },
+  prototypeNoticeText: {
+    flex: 1,
+    color: ColorTokens.brand.primary,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEE2E2',
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  errorBannerText: {
+    flex: 1,
+    color: '#991B1B',
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   sectionCard: {
     backgroundColor: ColorTokens.surface.cardLight,
@@ -603,10 +692,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 4,
   },
+  blockedIconCircle: {
+    backgroundColor: '#FEE2E2',
+  },
   emptyTitle: {
     color: ColorTokens.brand.textPrimary,
     fontSize: 20,
     fontWeight: '800',
+    textAlign: 'center',
   },
   emptySub: {
     color: ColorTokens.text.secondary,

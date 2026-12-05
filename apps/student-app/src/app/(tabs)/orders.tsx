@@ -1,23 +1,182 @@
-import { ORDER_STATUS_META } from '@quickbite/shared';
+import {
+  formatPaiseToInr,
+  isTerminalOrderStatus,
+  ORDER_STATUS_META,
+  type CanonicalOrderStatus,
+} from '@quickbite/shared';
 import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ColorTokens, Fonts, Radii } from '@/constants/theme';
-import { formatRupeesFromPaise } from '@/data/sample-catalog';
-import { useCart } from '@/state/cart-context';
+import { type PlacedOrder, useCart } from '@/state/cart-context';
+
+interface StatusPillStyle {
+  readonly bg: string;
+  readonly text: string;
+  readonly border: string;
+}
+
+const STATUS_PILL_STYLES: Record<CanonicalOrderStatus, StatusPillStyle> = {
+  PLACED: {
+    bg: ColorTokens.brand.primary,
+    text: ColorTokens.brand.accent,
+    border: ColorTokens.brand.primary,
+  },
+  ACCEPTED: {
+    bg: '#E0F2FE',
+    text: '#075985',
+    border: '#7DD3FC',
+  },
+  PREPARING: {
+    bg: '#FEF3C7',
+    text: '#92400E',
+    border: '#FCD34D',
+  },
+  READY_FOR_PICKUP: {
+    bg: ColorTokens.brand.accent,
+    text: ColorTokens.brand.primary,
+    border: ColorTokens.brand.primary,
+  },
+  COMPLETED: {
+    bg: '#D1FAE5',
+    text: '#065F46',
+    border: '#6EE7B7',
+  },
+  CANCELLED: {
+    bg: '#FEE2E2',
+    text: '#991B1B',
+    border: '#FCA5A5',
+  },
+  REJECTED: {
+    bg: '#FECACA',
+    text: '#7F1D1D',
+    border: '#F87171',
+  },
+};
+
+function OrderCard({ order }: { order: PlacedOrder }) {
+  const statusMeta = ORDER_STATUS_META[order.status];
+  const pillStyle = STATUS_PILL_STYLES[order.status];
+  const isClosedNegative =
+    order.status === 'CANCELLED' || order.status === 'REJECTED';
+  const reasonText =
+    order.status === 'CANCELLED'
+      ? order.cancellationReason
+      : order.status === 'REJECTED'
+        ? order.rejectionReason
+        : undefined;
+
+  return (
+    <Pressable
+      onPress={() =>
+        router.push({
+          pathname: '/order-tracking',
+          params: { orderId: order.id },
+        })
+      }
+      style={({ pressed }) => [
+        styles.orderCard,
+        isClosedNegative && styles.orderCardClosed,
+        pressed && styles.pressed,
+      ]}
+      accessibilityRole="button"
+      accessibilityLabel={`Track order ${order.id}, status ${statusMeta.label}, pickup token ${order.pickupToken}`}>
+      <View style={styles.orderTopRow}>
+        <View
+          style={[
+            styles.tokenBadge,
+            isClosedNegative && styles.tokenBadgeClosed,
+          ]}>
+          <Text
+            style={[
+              styles.tokenBadgeLabel,
+              isClosedNegative && styles.tokenBadgeLabelClosed,
+            ]}>
+            TOKEN
+          </Text>
+          <Text
+            style={[
+              styles.tokenBadgeValue,
+              isClosedNegative && styles.tokenBadgeValueClosed,
+            ]}>
+            {order.pickupToken}
+          </Text>
+        </View>
+
+        <View
+          style={[
+            styles.statusPill,
+            {
+              backgroundColor: pillStyle.bg,
+              borderColor: pillStyle.border,
+            },
+          ]}>
+          <Text style={[styles.statusPillText, { color: pillStyle.text }]}>
+            {statusMeta.label}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.orderMiddle}>
+        <Text style={styles.orderCanteen}>{order.canteenName}</Text>
+        <Text style={styles.orderItemsSummary} numberOfLines={2}>
+          {order.items
+            .map((entry) => `${entry.quantity} × ${entry.name}`)
+            .join(', ')}
+        </Text>
+        {reasonText ? (
+          <Text style={styles.reasonHint} numberOfLines={1}>
+            {reasonText}
+          </Text>
+        ) : null}
+      </View>
+
+      <View style={styles.orderDivider} />
+
+      <View style={styles.orderBottomRow}>
+        <View>
+          <Text style={styles.orderIdText}>{order.id}</Text>
+          <Text style={styles.orderMetaText}>
+            {order.createdAtLabel} • {order.paymentLabel}
+          </Text>
+        </View>
+
+        <View style={styles.amountGroup}>
+          <Text style={styles.orderAmount}>
+            {formatPaiseToInr(order.totalPaise)}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.trackLinkRow}>
+        <Text style={styles.trackLinkText}>
+          {isTerminalOrderStatus(order.status) ? 'View details' : 'Track order'}
+        </Text>
+        <AppIcon name="chevronRight" size={18} color={ColorTokens.brand.primary} />
+      </View>
+    </Pressable>
+  );
+}
 
 export default function OrdersScreen() {
   const insets = useSafeAreaInsets();
   const { totalItems, totalPaise, cartCanteen, orders } = useCart();
+
+  const activeOrders = orders.filter(
+    (order) => !isTerminalOrderStatus(order.status)
+  );
+  const pastOrders = orders.filter((order) =>
+    isTerminalOrderStatus(order.status)
+  );
 
   return (
     <View style={styles.screen}>
       <View style={[styles.header, { paddingTop: Math.max(insets.top + 10, 20) }]}>
         <Text style={styles.headerTitle}>Orders</Text>
         <Text style={styles.headerSub}>
-          Digital pickup tokens & session order history
+          Digital pickup tokens & in-memory session order history
         </Text>
       </View>
 
@@ -38,7 +197,7 @@ export default function OrdersScreen() {
                   In-memory cart ({totalItems} {totalItems === 1 ? 'item' : 'items'})
                 </Text>
                 <Text style={styles.cardSub}>
-                  {cartCanteen?.name ?? 'Canteen'} • {formatRupeesFromPaise(totalPaise)}
+                  {cartCanteen?.name ?? 'Canteen'} • {formatPaiseToInr(totalPaise)}
                 </Text>
               </View>
             </View>
@@ -47,73 +206,54 @@ export default function OrdersScreen() {
         )}
 
         {orders.length > 0 ? (
-          <View style={styles.ordersList}>
-            {orders.map((order) => (
-              <Pressable
-                key={order.id}
-                onPress={() =>
-                  router.push({
-                    pathname: '/order-tracking',
-                    params: { orderId: order.id },
-                  })
-                }
-                style={({ pressed }) => [styles.orderCard, pressed && styles.pressed]}
-                accessibilityRole="button"
-                accessibilityLabel={`Track order ${order.id}, pickup token ${order.pickupToken}`}>
-                <View style={styles.orderTopRow}>
-                  <View style={styles.tokenBadge}>
-                    <Text style={styles.tokenBadgeLabel}>TOKEN</Text>
-                    <Text style={styles.tokenBadgeValue}>{order.pickupToken}</Text>
-                  </View>
-
-                  <View
-                    style={[
-                      styles.statusPill,
-                      order.status === 'READY_FOR_PICKUP' && styles.statusPillReady,
-                    ]}>
-                    <Text
-                      style={[
-                        styles.statusPillText,
-                        order.status === 'READY_FOR_PICKUP' &&
-                          styles.statusPillTextReady,
-                      ]}>
-                      {ORDER_STATUS_META[order.status].label}
-                    </Text>
-                  </View>
+          <View style={styles.sectionsStack}>
+            {/* Active Orders */}
+            <View style={styles.sectionBlock}>
+              <View style={styles.sectionHeadingRow}>
+                <Text style={styles.sectionHeading}>Active Orders</Text>
+                <View style={styles.countBadge}>
+                  <Text style={styles.countBadgeText}>{activeOrders.length}</Text>
                 </View>
+              </View>
 
-                <View style={styles.orderMiddle}>
-                  <Text style={styles.orderCanteen}>{order.canteenName}</Text>
-                  <Text style={styles.orderItemsSummary} numberOfLines={2}>
-                    {order.items
-                      .map((entry) => `${entry.quantity} × ${entry.name}`)
-                      .join(', ')}
+              {activeOrders.length > 0 ? (
+                <View style={styles.ordersList}>
+                  {activeOrders.map((order) => (
+                    <OrderCard key={order.id} order={order} />
+                  ))}
+                </View>
+              ) : (
+                <View style={styles.emptySectionCard}>
+                  <Text style={styles.emptySectionText}>
+                    No active orders in this session.
                   </Text>
                 </View>
+              )}
+            </View>
 
-                <View style={styles.orderDivider} />
-
-                <View style={styles.orderBottomRow}>
-                  <View>
-                    <Text style={styles.orderIdText}>{order.id}</Text>
-                    <Text style={styles.orderMetaText}>
-                      {order.createdAtLabel} • {order.paymentLabel}
-                    </Text>
-                  </View>
-
-                  <View style={styles.amountGroup}>
-                    <Text style={styles.orderAmount}>
-                      {formatRupeesFromPaise(order.totalPaise)}
+            {/* Past & Closed Orders */}
+            {pastOrders.length > 0 && (
+              <View style={styles.sectionBlock}>
+                <View style={styles.sectionHeadingRow}>
+                  <Text style={styles.sectionHeading}>Past & Closed Orders</Text>
+                  <View style={styles.countBadgeMuted}>
+                    <Text style={styles.countBadgeMutedText}>
+                      {pastOrders.length}
                     </Text>
                   </View>
                 </View>
 
-                <View style={styles.trackLinkRow}>
-                  <Text style={styles.trackLinkText}>Track order</Text>
-                  <AppIcon name="chevronRight" size={18} color={ColorTokens.brand.primary} />
+                <View style={styles.ordersList}>
+                  {pastOrders.map((order) => (
+                    <OrderCard key={order.id} order={order} />
+                  ))}
                 </View>
-              </Pressable>
-            ))}
+              </View>
+            )}
+
+            <Text style={styles.sessionFooterNote}>
+              In-memory prototype — orders are not synced with a live canteen or persisted across app restarts.
+            </Text>
           </View>
         ) : (
           <View style={styles.placeholderCard}>
@@ -126,7 +266,9 @@ export default function OrdersScreen() {
             </Text>
             <Pressable
               onPress={() => router.push('/')}
-              style={({ pressed }) => [styles.browseBtn, pressed && styles.pressed]}>
+              style={({ pressed }) => [styles.browseBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Browse campus canteens">
               <Text style={styles.browseBtnText}>Browse campus canteens</Text>
             </Pressable>
           </View>
@@ -198,6 +340,59 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
+  sectionsStack: {
+    gap: 18,
+  },
+  sectionBlock: {
+    gap: 10,
+  },
+  sectionHeadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sectionHeading: {
+    color: ColorTokens.brand.textPrimary,
+    fontSize: 16.5,
+    fontWeight: '800',
+  },
+  countBadge: {
+    backgroundColor: ColorTokens.brand.primary,
+    paddingHorizontal: 9,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  countBadgeText: {
+    color: ColorTokens.brand.accent,
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  countBadgeMuted: {
+    backgroundColor: ColorTokens.surface.cardElevated,
+    borderWidth: 1,
+    borderColor: ColorTokens.surface.divider,
+    paddingHorizontal: 9,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  countBadgeMutedText: {
+    color: ColorTokens.text.secondary,
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  emptySectionCard: {
+    backgroundColor: ColorTokens.surface.cardElevated,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: ColorTokens.surface.divider,
+    padding: 14,
+    alignItems: 'center',
+  },
+  emptySectionText: {
+    color: ColorTokens.text.secondary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
   ordersList: {
     gap: 12,
   },
@@ -208,6 +403,10 @@ const styles = StyleSheet.create({
     borderColor: ColorTokens.surface.divider,
     padding: 16,
     gap: 10,
+  },
+  orderCardClosed: {
+    borderColor: '#FECACA',
+    backgroundColor: '#FFFCFC',
   },
   orderTopRow: {
     flexDirection: 'row',
@@ -223,11 +422,17 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: Radii.sm,
   },
+  tokenBadgeClosed: {
+    backgroundColor: '#FEE2E2',
+  },
   tokenBadgeLabel: {
     color: ColorTokens.brand.primary,
     fontSize: 10.5,
     fontWeight: '800',
     letterSpacing: 0.6,
+  },
+  tokenBadgeLabelClosed: {
+    color: '#991B1B',
   },
   tokenBadgeValue: {
     color: ColorTokens.brand.primary,
@@ -235,23 +440,19 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontFamily: Fonts.mono,
   },
+  tokenBadgeValueClosed: {
+    color: '#7F1D1D',
+  },
   statusPill: {
-    backgroundColor: ColorTokens.brand.primary,
+    borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radii.pill,
   },
-  statusPillReady: {
-    backgroundColor: ColorTokens.brand.accent,
-  },
   statusPillText: {
-    color: ColorTokens.brand.accent,
     fontSize: 11,
     fontWeight: '800',
-    letterSpacing: 0.4,
-  },
-  statusPillTextReady: {
-    color: ColorTokens.brand.primary,
+    letterSpacing: 0.3,
   },
   orderMiddle: {
     gap: 3,
@@ -265,6 +466,12 @@ const styles = StyleSheet.create({
     color: ColorTokens.text.secondary,
     fontSize: 13.5,
     lineHeight: 19,
+  },
+  reasonHint: {
+    color: '#991B1B',
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 2,
   },
   orderDivider: {
     height: 1,
@@ -307,6 +514,12 @@ const styles = StyleSheet.create({
     color: ColorTokens.brand.primary,
     fontSize: 13.5,
     fontWeight: '700',
+  },
+  sessionFooterNote: {
+    color: ColorTokens.text.muted,
+    fontSize: 11.5,
+    textAlign: 'center',
+    lineHeight: 16,
   },
   placeholderCard: {
     backgroundColor: ColorTokens.surface.cardLight,

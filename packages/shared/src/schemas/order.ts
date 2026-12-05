@@ -64,7 +64,7 @@ export const orderSchema = z
       .number()
       .int('Total must be an integer in paise')
       .nonnegative('Total cannot be negative'),
-    status: orderStatusSchema.default('placed'),
+    status: orderStatusSchema.default('PLACED'),
     createdAt: isoTimestampSchema,
     updatedAt: isoTimestampSchema,
   })
