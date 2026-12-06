@@ -7,7 +7,7 @@ import { AppIcon } from '@/components/app-icon';
 import { FoodThumbnail } from '@/components/food-thumbnail';
 import { ColorTokens, Radii } from '@/constants/theme';
 import { MAX_CART_ITEM_QUANTITY, useCart } from '@/state/cart-context';
-import { inMemoryCartPersistence } from '@/storage/cart-persistence';
+import { cartPersistence } from '@/storage/cart-persistence';
 
 export default function CartScreen() {
   const insets = useSafeAreaInsets();
@@ -45,7 +45,7 @@ export default function CartScreen() {
 
         <View style={styles.topRightActions}>
           <View style={styles.previewBadge}>
-            <Text style={styles.previewBadgeText}>Sample cart</Text>
+            <Text style={styles.previewBadgeText}>Cart</Text>
           </View>
           {cartItems.length > 0 && (
             <Pressable
@@ -66,9 +66,9 @@ export default function CartScreen() {
           <View style={styles.emptyIconCircle}>
             <AppIcon name="bag" size={30} color={ColorTokens.brand.primary} />
           </View>
-          <Text style={styles.emptyTitle}>Your sample cart is empty</Text>
+          <Text style={styles.emptyTitle}>Your cart is empty</Text>
           <Text style={styles.emptySubtitle}>
-            Pick a canteen on campus and tap ADD on any dish to preview your order.
+            Pick a canteen on campus and tap ADD on any dish to start your order.
           </Text>
           <Pressable
             onPress={() => router.replace('/')}
@@ -78,7 +78,7 @@ export default function CartScreen() {
             <Text style={styles.primaryBtnText}>Browse Canteens</Text>
           </Pressable>
           <Text style={styles.sessionNoticeEmpty}>
-            {inMemoryCartPersistence.modeLabel}
+            {cartPersistence.modeLabel}
           </Text>
         </View>
       ) : (
@@ -125,7 +125,7 @@ export default function CartScreen() {
                     <View style={styles.pickupRow}>
                       <AppIcon name="clock" size={13} color={ColorTokens.brand.primary} />
                       <Text style={styles.pickupText}>
-                        Est. pickup in ~{cartCanteen.estimatedPickupMinutes} min (sample)
+                        Est. pickup in ~{cartCanteen.estimatedPickupMinutes} min
                       </Text>
                     </View>
                   </View>
@@ -231,12 +231,11 @@ export default function CartScreen() {
               })}
             </View>
 
-            {/* Subtle Session Persistence Notice */}
+            {/* Device Persistence Notice */}
             <View style={styles.sessionBanner}>
               <AppIcon name="shield" size={14} color={ColorTokens.text.secondary} />
               <Text style={styles.sessionBannerText}>
-                Session memory cart — disk persistence coming in S5 (
-                {inMemoryCartPersistence.modeLabel})
+                {cartPersistence.modeLabel} • Live prices & availability are verified at checkout
               </Text>
             </View>
           </ScrollView>
@@ -258,7 +257,7 @@ export default function CartScreen() {
               </View>
 
               <View style={styles.billRow}>
-                <Text style={styles.billLabel}>Sample charges</Text>
+                <Text style={styles.billLabel}>Platform & packaging</Text>
                 <Text style={styles.billValue}>
                   {formatPaiseToInr(chargesPaise)}
                 </Text>
@@ -267,7 +266,7 @@ export default function CartScreen() {
               <View style={styles.billDivider} />
 
               <View style={styles.billRow}>
-                <Text style={styles.totalLabel}>Final payable (sample)</Text>
+                <Text style={styles.totalLabel}>Total payable</Text>
                 <Text style={styles.totalValue}>
                   {formatPaiseToInr(totalPaise)}
                 </Text>

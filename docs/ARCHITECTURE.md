@@ -510,4 +510,19 @@ QuickBite utilizes **Supabase Realtime** backed by PostgreSQL Change Data Captur
 * **Push Notification Preparation (`apps/student-app/src/services/push-notification-prep.ts`):**
   * `PushNotificationAdapter` and `PUSH_NOTIFICATION_INTEGRATION_PLAN` define the 8-step S5 integration path (`expo-notifications` config/channels, post-auth OS permission flow, `expo-device` physical-device token retrieval, account binding, Supabase `notifications` table + RLS, server triggers, deep-link routing, and server preference enforcement). In S4, `unconfiguredPushAdapter` keeps `sdkPackageInstalled: false`, `permissionStatus: 'not-requested'`, and `expoPushToken: null`.
 * **Profile & Account Management (`src/state/auth-context.tsx`, `src/services/auth-service.ts`, `(tabs)/profile.tsx`, `edit-profile.tsx`, `account-settings.tsx`):**
-  * Unauthenticated preview mode displays clearly labeled temporary `PrototypeProfileDraft` details editable only in session memory (`updatePrototypeProfile`), while `signOut()` and `requestAccountDeletion()` route through `StudentAuthService` and return honest `BACKEND_NOT_CONNECTED` responses pending S5 Supabase Auth.
+  * Persists `profiles` (`display_name`, `selected_college_id`, `avatar_color_id`), enforces `role` immutability for client updates, and executes real `signOut()` plus `delete-account` Edge Function (`409` active-order guard, anonymized accounting `orders` retention, audit log insert, `auth.admin.deleteUser`).
+
+---
+
+## 9. S5 Production Backend Architecture (`quickbite-production`)
+
+* **Migrations (`supabase/migrations/`):**
+  * `202612060001_core_schema.sql` — Normalized schema (`colleges`, `profiles`, `canteens`, `canteen_staff`, `menu_categories`, `menu_items`, `orders`, `order_items`, `notifications`, `notification_preferences`, `device_push_tokens`, `audit_logs`), integer-paise checks, uniqueness constraints, and security column-protection triggers (`handle_new_auth_user` hardcodes `'student'`).
+  * `202612060002_rls_policies.sql` & `202612060005_fix_anon_rls_and_service_role_grants.sql` — Row Level Security across every `public` table separating Student, Canteen Staff (`is_canteen_staff_for`), Anon public discovery, `service_role`, and Command Center `platform_admin` (`is_platform_admin`).
+  * `202612060003_order_rpcs_and_realtime.sql` & `202612060004_security_hardening_and_indexes.sql` — Transactional RPCs (`place_order` with idempotency key + CSPRNG `pickup_token` + authoritative server price lookup, `transition_order_status` with strict FSM + deduplicated notifications + `audit_logs`, `mark_counter_payment_collected`), FK covering indexes, and `supabase_realtime` publication (`orders`, `notifications`, `menu_items`, `canteens`).
+* **Edge Functions (`supabase/functions/`):**
+  * `delete-account/index.ts` — Validates caller JWT, blocks if active open orders exist (`409`), anonymizes historical `orders`, logs `ACCOUNT_DELETED` to `audit_logs`, and deletes `auth.users` via server `SUPABASE_SERVICE_ROLE_KEY`.
+* **Environment Setup & Client Integration:**
+  * Student App (`apps/student-app/.env.local`): `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`, persisted via `@react-native-async-storage/async-storage`.
+  * Business Portal (`apps/business-dashboard/.env.local`): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, enforcing `canteen_staff` assignment before exposing outlet Order Queue or Menu & Outlet controls.
+  * Server/Edge runtime only: `SUPABASE_SERVICE_ROLE_KEY` (never present in Expo or Vite bundles).

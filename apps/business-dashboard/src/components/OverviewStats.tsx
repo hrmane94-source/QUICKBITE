@@ -1,57 +1,97 @@
+import { formatPaiseToInr } from '@quickbite/shared';
+
+import type { OrderDashboardCounts } from '../state/use-dashboard-orders';
+
 interface OverviewStatsProps {
-  counts: {
-    total: number;
-    confirmed: number;
-    preparing: number;
-    ready: number;
-    completed: number;
-  };
+  counts: OrderDashboardCounts;
 }
 
 export function OverviewStats({ counts }: OverviewStatsProps) {
-  const stats = [
+  const queueStats = [
     {
-      key: 'total',
-      label: 'Total Sample Orders',
-      value: counts.total,
+      key: 'today',
+      label: "Today's Orders",
+      value: String(counts.today),
+      hint: `${counts.total} total loaded`,
       tone: 'neutral',
     },
     {
-      key: 'confirmed',
-      label: 'New / Confirmed',
-      value: counts.confirmed,
+      key: 'placed',
+      label: 'New (Placed)',
+      value: String(counts.placed),
+      hint: 'Awaiting acceptance',
       tone: 'coral',
     },
     {
       key: 'preparing',
-      label: 'Accepted & Preparing',
-      value: counts.preparing,
+      label: 'Preparing',
+      value: String(counts.preparing),
+      hint: 'Accepted + in kitchen',
       tone: 'amber',
     },
     {
       key: 'ready',
       label: 'Ready for Pickup',
-      value: counts.ready,
+      value: String(counts.ready),
+      hint: 'At pickup counter',
       tone: 'mint',
     },
     {
       key: 'completed',
       label: 'Completed',
-      value: counts.completed,
+      value: String(counts.completed),
+      hint: `${counts.cancelledRejected} cancelled/rejected`,
       tone: 'teal',
     },
   ] as const;
 
   return (
-    <section className="stats-grid" aria-label="Order Overview">
-      {stats.map((stat) => (
-        <div key={stat.key} className={`stat-card stat-card--${stat.tone}`}>
-          <span className="stat-label">{stat.label}</span>
-          <strong className="stat-value" data-testid={`stat-${stat.key}`}>
-            {stat.value}
+    <section className="overview-section" aria-label="Order Overview">
+      <div className="stats-grid">
+        {queueStats.map((stat) => (
+          <div key={stat.key} className={`stat-card stat-card--${stat.tone}`}>
+            <span className="stat-label">{stat.label}</span>
+            <strong className="stat-value" data-testid={`stat-${stat.key}`}>
+              {stat.value}
+            </strong>
+            <span className="stat-hint">{stat.hint}</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="revenue-strip" aria-label="Counter Payment Summary">
+        <div className="revenue-card revenue-card--collected">
+          <div>
+            <span className="revenue-card__label">
+              Collected Counter Revenue
+            </span>
+            <p className="revenue-card__sub">
+              Orders settled with Pay at Counter
+            </p>
+          </div>
+          <strong
+            className="revenue-card__amount"
+            data-testid="stat-collected-revenue">
+            {formatPaiseToInr(counts.collectedRevenuePaise)}
           </strong>
         </div>
-      ))}
+
+        <div className="revenue-card revenue-card--pending">
+          <div>
+            <span className="revenue-card__label">
+              Pending Counter Collection
+            </span>
+            <p className="revenue-card__sub">
+              Active / completed orders awaiting cash collection
+            </p>
+          </div>
+          <strong
+            className="revenue-card__amount"
+            data-testid="stat-pending-collection">
+            {formatPaiseToInr(counts.pendingCollectionPaise)}
+          </strong>
+        </div>
+      </div>
     </section>
   );
 }

@@ -25,7 +25,7 @@ export default function OrderConfirmationScreen() {
         <AppIcon name="receipt" size={34} color={ColorTokens.brand.primary} />
         <Text style={styles.emptyTitle}>Order not found</Text>
         <Text style={styles.emptySub}>
-          This prototype stores sample orders in session memory only.
+          We could not find this order in your active history.
         </Text>
         <Pressable
           onPress={() => router.replace('/(tabs)')}
@@ -37,6 +37,12 @@ export default function OrderConfirmationScreen() {
   }
 
   const statusMeta = ORDER_STATUS_META[order.status];
+  const paymentBadgeLabel =
+    order.paymentStatus === 'COLLECTED_AT_COUNTER'
+      ? 'Paid at Counter'
+      : order.paymentStatus === 'CANCELLED'
+        ? 'Cancelled'
+        : 'Pay at Counter';
 
   return (
     <View style={styles.screen}>
@@ -47,7 +53,9 @@ export default function OrderConfirmationScreen() {
         </View>
         <Text style={styles.headerTitle}>{statusMeta.label}</Text>
         <Text style={styles.headerSub}>
-          Sample order recorded for this session. Track status or show your pickup token at the counter once ready.
+          {order.isLiveOrder
+            ? 'Your order has been sent to the canteen. Track live status or show your pickup token at the counter once ready.'
+            : 'Dev preview order recorded locally for this session.'}
         </Text>
       </View>
 
@@ -55,13 +63,14 @@ export default function OrderConfirmationScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}>
-        {/* Honest Prototype Banner */}
-        <View style={styles.prototypeBanner}>
-          <AppIcon name="shield" size={16} color={ColorTokens.brand.primary} />
-          <Text style={styles.prototypeBannerText}>
-            In-memory prototype — not sent to a live canteen
-          </Text>
-        </View>
+        {!order.isLiveOrder ? (
+          <View style={styles.prototypeBanner}>
+            <AppIcon name="shield" size={16} color={ColorTokens.brand.primary} />
+            <Text style={styles.prototypeBannerText}>
+              Developer preview mode — not sent to a live canteen
+            </Text>
+          </View>
+        ) : null}
 
         {/* Prominent Digital Pickup Token Card */}
         <View style={styles.tokenCard}>
@@ -78,7 +87,7 @@ export default function OrderConfirmationScreen() {
             <View style={styles.prepPill}>
               <AppIcon name="clock" size={14} color={ColorTokens.brand.primary} />
               <Text style={styles.prepPillText}>
-                Est. ~{order.estimatedPickupMinutes} min (sample data)
+                Est. ~{order.estimatedPickupMinutes} min
               </Text>
             </View>
           </View>
@@ -101,8 +110,8 @@ export default function OrderConfirmationScreen() {
         {/* Order Metadata & Payment Info */}
         <View style={styles.detailsCard}>
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Order ID</Text>
-            <Text style={styles.detailMono}>{order.id}</Text>
+            <Text style={styles.detailLabel}>Order Number</Text>
+            <Text style={styles.detailMono}>{order.orderNumber}</Text>
           </View>
           <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>Status</Text>
@@ -119,12 +128,24 @@ export default function OrderConfirmationScreen() {
             </Text>
           </View>
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Payment method</Text>
-            <Text style={styles.detailValue}>
-              {order.paymentMethod === 'UPI_PROTOTYPE'
-                ? 'UPI (Prototype — Simulated)'
-                : 'Pay at Counter (Sample)'}
-            </Text>
+            <Text style={styles.detailLabel}>Payment</Text>
+            <View
+              style={[
+                styles.paymentBadge,
+                order.paymentStatus === 'COLLECTED_AT_COUNTER' &&
+                  styles.paymentBadgePaid,
+                order.paymentStatus === 'CANCELLED' &&
+                  styles.paymentBadgeCancelled,
+              ]}>
+              <Text
+                style={[
+                  styles.paymentBadgeText,
+                  order.paymentStatus === 'CANCELLED' &&
+                    styles.paymentBadgeTextCancelled,
+                ]}>
+                {paymentBadgeLabel}
+              </Text>
+            </View>
           </View>
           <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>Placed at</Text>
@@ -157,7 +178,7 @@ export default function OrderConfirmationScreen() {
           <View style={styles.amountDivider} />
 
           <View style={styles.itemRow}>
-            <Text style={styles.amountTotalLabel}>Order amount (sample)</Text>
+            <Text style={styles.amountTotalLabel}>Order amount</Text>
             <Text style={styles.amountTotalValue}>
               {formatPaiseToInr(order.totalPaise)}
             </Text>
@@ -165,7 +186,9 @@ export default function OrderConfirmationScreen() {
         </View>
 
         <Text style={styles.sessionNote}>
-          Prototype notice: Orders are kept in memory for this session only and are not persisted to a backend database.
+          {order.isLiveOrder
+            ? 'Live status updates automatically as the canteen accepts and prepares your order.'
+            : 'Developer preview mode: offline order stored in current session only.'}
         </Text>
       </ScrollView>
 
@@ -367,6 +390,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
     fontFamily: Fonts.mono,
+  },
+  paymentBadge: {
+    backgroundColor: ColorTokens.brand.accentSoft,
+    borderWidth: 1,
+    borderColor: ColorTokens.brand.accent,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  paymentBadgePaid: {
+    backgroundColor: '#D1FAE5',
+    borderColor: '#6EE7B7',
+  },
+  paymentBadgeCancelled: {
+    backgroundColor: '#FEE2E2',
+    borderColor: '#FCA5A5',
+  },
+  paymentBadgeText: {
+    color: ColorTokens.brand.primary,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  paymentBadgeTextCancelled: {
+    color: '#991B1B',
   },
   itemsHeading: {
     color: ColorTokens.brand.textPrimary,

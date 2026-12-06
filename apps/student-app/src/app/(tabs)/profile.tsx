@@ -19,7 +19,6 @@ import {
   MaxContentWidth,
   Radii,
 } from '@/constants/theme';
-import { getCampusById } from '@/data/sample-catalog';
 import {
   getAvatarAccentPreset,
   getStudentInitials,
@@ -99,10 +98,14 @@ function DashboardRow({
   );
 }
 
-function confirmLogoutAction(onConfirm: () => void): void {
+function confirmLogoutAction(
+  isAuthenticated: boolean,
+  onConfirm: () => void
+): void {
   const title = 'Sign out of QuickBite?';
-  const message =
-    'In the live app, signing out clears your active session and requires re-authentication before placing orders. Proceed to check prototype sign-out status?';
+  const message = isAuthenticated
+    ? 'Signing out clears your active session on this device. You will need to sign in again before placing orders.'
+    : 'No live account session is active. Return to the Welcome screen?';
 
   if (Platform.OS === 'web') {
     const confirmed =
@@ -117,7 +120,7 @@ function confirmLogoutAction(onConfirm: () => void): void {
 
   Alert.alert(title, message, [
     { text: 'Cancel', style: 'cancel' },
-    { text: 'Check Sign-Out Status', style: 'destructive', onPress: onConfirm },
+    { text: 'Sign Out', style: 'destructive', onPress: onConfirm },
   ]);
 }
 
@@ -137,12 +140,13 @@ export default function ProfileScreen() {
     user,
     selectedCollegeId,
     prototypeProfile,
+    avatarColorId,
     isAuthenticated,
     isLoading,
     signOut,
     resetPrototypeProfile,
   } = useAuth();
-  const { selectedCampusId } = useCart();
+  const { selectedCampusId, getCampusById } = useCart();
   const notifications = useNotifications();
 
   const [logoutFeedback, setLogoutFeedback] = useState<{
@@ -162,21 +166,22 @@ export default function ProfileScreen() {
     user?.email ?? user?.phoneNumber ?? prototypeProfile.email;
   const initials = getStudentInitials(displayName);
   const avatarPreset = getAvatarAccentPreset(
-    isAuthenticated ? 'mint' : prototypeProfile.avatarColorId
+    isAuthenticated ? avatarColorId : prototypeProfile.avatarColorId
   );
 
   const accountStatusLabel = isAuthenticated
-    ? 'Signed In'
-    : 'Prototype Preview • Not Signed In';
+    ? 'Member • Signed In'
+    : 'Dev Preview • Not Signed In';
 
   const handleLogoutPress = () => {
-    confirmLogoutAction(async () => {
+    confirmLogoutAction(isAuthenticated, async () => {
       const result = await signOut();
       setLogoutFeedback(result);
-      showStatusMessage(
-        result.ok ? 'Signed Out' : 'Prototype Sign-Out Status (S5)',
-        result.message
-      );
+      if (result.ok) {
+        router.replace('/(auth)/welcome' as Href);
+      } else {
+        showStatusMessage('Sign-Out Error', result.message);
+      }
     });
   };
 
@@ -289,16 +294,16 @@ export default function ProfileScreen() {
                 title="Edit Profile"
                 subtitle={
                   isAuthenticated
-                    ? `Name: ${displayName} • Verified account details`
-                    : `${displayName} • Sample email (${displayEmail}) read-only until S5${
+                    ? `${displayName} • ${displayEmail}`
+                    : `${displayName} • Dev preview only${
                         prototypeProfile.updatedAtLabel
-                          ? ` • Edited locally at ${prototypeProfile.updatedAtLabel}`
+                          ? ` • Edited at ${prototypeProfile.updatedAtLabel}`
                           : ''
                       }`
                 }
                 onPress={() => router.push('/edit-profile' as Href)}
                 accessibilityLabel="Edit Personal Information"
-                badgeText={!isAuthenticated ? 'Sample' : undefined}
+                badgeText={!isAuthenticated ? 'Preview' : undefined}
                 badgeVariant="mint"
               />
             </View>
@@ -318,7 +323,7 @@ export default function ProfileScreen() {
                 </View>
                 <View style={styles.campusTextWrap}>
                   <Text style={styles.campusBadgeText}>
-                    Active Sample Campus
+                    {isAuthenticated ? 'Active Campus' : 'Selected Campus'}
                   </Text>
                   <Text style={styles.campusName}>{campus.name}</Text>
                   <Text style={styles.campusMeta}>
@@ -428,18 +433,20 @@ export default function ProfileScreen() {
               <DashboardRow
                 icon="settings"
                 title="Account Settings"
-                subtitle="Security status, S5 account deletion preparation & session controls"
+                subtitle="Security status, session controls & account deletion"
                 onPress={() => router.push('/account-settings' as Href)}
                 accessibilityLabel="Open Account Settings"
-                showDivider
+                showDivider={!isAuthenticated}
               />
-              <DashboardRow
-                icon="lock"
-                title="Sign In / Create Account"
-                subtitle="Open QuickBite welcome, sign in, and registration screens"
-                onPress={() => router.push('/(auth)/welcome' as Href)}
-                accessibilityLabel="Sign In or Create Account"
-              />
+              {!isAuthenticated ? (
+                <DashboardRow
+                  icon="lock"
+                  title="Sign In / Create Account"
+                  subtitle="Open QuickBite welcome, sign in, and registration screens"
+                  onPress={() => router.push('/(auth)/welcome' as Href)}
+                  accessibilityLabel="Sign In or Create Account"
+                />
+              ) : null}
             </View>
           </View>
 
@@ -476,7 +483,7 @@ export default function ProfileScreen() {
                 <Text style={styles.logoutSub}>
                   {isAuthenticated
                     ? 'End your active QuickBite student session'
-                    : 'Prototype preview • Checks S5 backend sign-out status'}
+                    : 'Exit developer preview to Welcome screen'}
                 </Text>
               </View>
 
@@ -517,7 +524,7 @@ export default function ProfileScreen() {
             ) : null}
           </View>
 
-          {__DEV__ ? (
+          {__DEV__ && !isAuthenticated ? (
             <View style={styles.devPreviewCard}>
               <View style={styles.devHeaderRow}>
                 <Text style={styles.devBadgeText}>Developer Preview (__DEV__)</Text>
@@ -532,14 +539,14 @@ export default function ProfileScreen() {
                 ) : null}
               </View>
               <Text style={styles.devSubText}>
-                Prototype exploration stays unlocked without Supabase Auth. Use
-                Sign In / Welcome to preview auth onboarding screens.
+                You are browsing in unauthenticated developer preview. Sign in
+                via Welcome to place live canteen orders.
               </Text>
             </View>
           ) : null}
 
           <Text style={styles.versionFooter}>
-            QuickBite Student App • Prototype Build (S4) • Supabase Auth in S5
+            QuickBite Student App • Campus Pilot
           </Text>
         </View>
       </ScrollView>

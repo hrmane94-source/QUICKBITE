@@ -1,5 +1,5 @@
-import { type Href, router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { type Href, router } from 'expo-router';
+import { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -20,8 +20,8 @@ import {
   PrimaryAuthButton,
 } from '@/components/auth';
 import { ColorTokens, MaxContentWidth, Radii } from '@/constants/theme';
-import { getCampusById } from '@/data/sample-catalog';
 import { useAuth } from '@/state/auth-context';
+import { useCart } from '@/state/cart-context';
 import {
   registerFormSchema,
   validateWithSchema,
@@ -32,10 +32,14 @@ export default function RegisterScreen() {
   const {
     selectedCollegeId,
     register,
+    resendConfirmationEmail,
     isLoading,
     authError,
+    authErrorCode,
+    authNotice,
     clearFeedback,
   } = useAuth();
+  const { campuses } = useCart();
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -45,14 +49,8 @@ export default function RegisterScreen() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const selectedCampus = selectedCollegeId
-    ? getCampusById(selectedCollegeId)
+    ? campuses.find((c) => c.id === selectedCollegeId) ?? null
     : null;
-
-  useFocusEffect(
-    useCallback(() => {
-      clearFeedback();
-    }, [clearFeedback])
-  );
 
   useEffect(() => {
     if (selectedCollegeId && fieldErrors.collegeId) {
@@ -110,6 +108,11 @@ export default function RegisterScreen() {
     }
   };
 
+  const handleResendVerification = async () => {
+    if (isLoading || !email.trim()) return;
+    await resendConfirmationEmail(email.trim());
+  };
+
   return (
     <View style={styles.screen}>
       <AuthHeader
@@ -129,25 +132,50 @@ export default function RegisterScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           <View style={styles.formContainer}>
-            <View style={styles.noticeCard}>
-              <View style={styles.noticeIcon}>
-                <AppIcon
-                  name="shield"
-                  size={18}
-                  color={ColorTokens.brand.primary}
-                />
+            {authNotice ? (
+              <View style={styles.noticeCard}>
+                <View style={styles.noticeIcon}>
+                  <AppIcon
+                    name="mail"
+                    size={18}
+                    color={ColorTokens.brand.primary}
+                  />
+                </View>
+                <View style={styles.noticeTextWrap}>
+                  <Text style={styles.noticeTitle}>
+                    {authErrorCode === 'EMAIL_CONFIRMATION_REQUIRED'
+                      ? 'Verify Your Email to Continue'
+                      : 'Account Notice'}
+                  </Text>
+                  <Text style={styles.noticeDesc}>{authNotice}</Text>
+                  {authErrorCode === 'EMAIL_CONFIRMATION_REQUIRED' ? (
+                    <View style={styles.noticeActionsRow}>
+                      <Pressable
+                        onPress={handleResendVerification}
+                        disabled={isLoading}
+                        style={({ pressed }) => [
+                          styles.noticeActionBtn,
+                          pressed && styles.pressed,
+                        ]}>
+                        <Text style={styles.noticeActionBtnText}>
+                          Resend Email
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => router.replace('/(auth)/login')}
+                        style={({ pressed }) => [
+                          styles.noticeSignInBtn,
+                          pressed && styles.pressed,
+                        ]}>
+                        <Text style={styles.noticeSignInBtnText}>
+                          Go to Sign In
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
               </View>
-              <View style={styles.noticeTextWrap}>
-                <Text style={styles.noticeTitle}>
-                  Account Creation Coming Soon (S5)
-                </Text>
-                <Text style={styles.noticeDesc}>
-                  This registration screen previews field validation and campus
-                  selection. Supabase backend connects in S5, so no account is
-                  created or stored yet.
-                </Text>
-              </View>
-            </View>
+            ) : null}
 
             <FormErrorMessage message={authError} variant="banner" />
 
@@ -331,8 +359,8 @@ export default function RegisterScreen() {
                         style={styles.termsLink}
                         onPress={() => router.push('/legal/privacy' as Href)}>
                         Privacy Policy
-                      </Text>{' '}
-                      (Draft).
+                      </Text>
+                      .
                     </Text>
                   </View>
                 </View>
@@ -405,7 +433,7 @@ const styles = StyleSheet.create({
     backgroundColor: ColorTokens.brand.accentSoft,
     borderRadius: Radii.lg,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.primary,
     padding: 14,
   },
   noticeIcon: {
@@ -418,17 +446,46 @@ const styles = StyleSheet.create({
   },
   noticeTextWrap: {
     flex: 1,
-    gap: 3,
+    gap: 6,
   },
   noticeTitle: {
     color: ColorTokens.brand.primary,
-    fontSize: 13.5,
+    fontSize: 14,
     fontWeight: '800',
   },
   noticeDesc: {
     color: ColorTokens.brand.primary,
     fontSize: 12.5,
     lineHeight: 18,
+  },
+  noticeActionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
+  },
+  noticeActionBtn: {
+    backgroundColor: ColorTokens.surface.cardLight,
+    borderWidth: 1,
+    borderColor: ColorTokens.brand.primary,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  noticeActionBtnText: {
+    color: ColorTokens.brand.primary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  noticeSignInBtn: {
+    backgroundColor: ColorTokens.brand.primary,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  noticeSignInBtnText: {
+    color: ColorTokens.text.inverse,
+    fontSize: 12,
+    fontWeight: '700',
   },
   fieldsCard: {
     backgroundColor: ColorTokens.surface.cardLight,

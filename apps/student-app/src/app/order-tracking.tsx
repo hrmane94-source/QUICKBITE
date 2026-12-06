@@ -11,9 +11,11 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -23,6 +25,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ColorTokens, Fonts, Radii } from '@/constants/theme';
+import { useAuth } from '@/state/auth-context';
 import { useCart } from '@/state/cart-context';
 
 const STUDENT_CANCEL_REASON = 'Cancelled by student before preparation started';
@@ -31,15 +34,19 @@ const PROTOTYPE_REJECT_REASON = 'Rejected in prototype (item unavailable)';
 export default function OrderTrackingScreen() {
   const { orderId } = useLocalSearchParams<{ orderId?: string }>();
   const insets = useSafeAreaInsets();
+  const { isAuthenticated } = useAuth();
   const {
     getOrderById,
     orders,
+    isOrdersLoading,
+    refreshOrders,
     advanceOrder,
     cancelOrder,
     simulateOrderRejection,
   } = useCart();
 
-  const [simMessage, setSimMessage] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
 
   const order = orderId ? getOrderById(orderId) : orders[0];
 
@@ -52,9 +59,13 @@ export default function OrderTrackingScreen() {
           { paddingTop: Math.max(insets.top + 16, 28) },
         ]}>
         <AppIcon name="receipt" size={34} color={ColorTokens.brand.primary} />
-        <Text style={styles.emptyTitle}>Order not found</Text>
+        <Text style={styles.emptyTitle}>
+          {isOrdersLoading ? 'Loading order...' : 'Order not found'}
+        </Text>
         <Text style={styles.emptySub}>
-          Sample orders exist in current session memory only and are not persisted across restarts.
+          {isOrdersLoading
+            ? 'Fetching the latest order status from QuickBite.'
+            : 'We could not find this order in your account history.'}
         </Text>
         <Pressable
           onPress={() => router.replace('/(tabs)/orders')}
@@ -67,6 +78,7 @@ export default function OrderTrackingScreen() {
     );
   }
 
+  const showDevSimulation = !order.isLiveOrder && !isAuthenticated && __DEV__;
   const currentMeta = ORDER_STATUS_META[order.status];
   const nextStatus = ORDER_NEXT_STATUS[order.status];
   const nextMeta = nextStatus ? ORDER_STATUS_META[nextStatus] : null;
@@ -79,21 +91,40 @@ export default function OrderTrackingScreen() {
   const canStudentCancel = canCancelOrder(order.status);
   const canCanteenReject = canRejectOrder(order.status);
 
-  const performCancel = () => {
-    const res = cancelOrder(order.id, STUDENT_CANCEL_REASON);
-    if (res.ok) {
-      setSimMessage('Order cancelled in session memory.');
-    } else if (res.reason) {
-      setSimMessage(res.reason);
+  const paymentBadgeLabel =
+    order.paymentStatus === 'COLLECTED_AT_COUNTER'
+      ? 'Paid at Counter'
+      : order.paymentStatus === 'CANCELLED'
+        ? 'Cancelled'
+        : 'Pay at Counter';
+
+  const performCancel = async () => {
+    if (isCancelling) return;
+    setIsCancelling(true);
+    setActionMessage(null);
+    try {
+      const res = await cancelOrder(order.id, STUDENT_CANCEL_REASON);
+      if (res.ok) {
+        setActionMessage(
+          order.isLiveOrder
+            ? 'Order cancelled.'
+            : 'Order cancelled in developer preview.'
+        );
+      } else if (res.reason) {
+        setActionMessage(res.reason);
+      }
+    } finally {
+      setIsCancelling(false);
     }
   };
 
   const handleCancelOrderPress = () => {
-    if (!canStudentCancel) return;
+    if (!canStudentCancel || isCancelling) return;
 
-    const confirmTitle = 'Cancel sample order?';
-    const confirmMessage =
-      'In-memory prototype only — cancellation is not synced with a live canteen.';
+    const confirmTitle = 'Cancel order?';
+    const confirmMessage = order.isLiveOrder
+      ? 'Are you sure you want to cancel this order? This cannot be undone once confirmed.'
+      : 'Developer preview only — cancel this local order?';
 
     if (Platform.OS === 'web') {
       const confirmed =
@@ -101,7 +132,7 @@ export default function OrderTrackingScreen() {
           ? window.confirm(`${confirmTitle}\n\n${confirmMessage}`)
           : true;
       if (confirmed) {
-        performCancel();
+        void performCancel();
       }
       return;
     }
@@ -111,28 +142,28 @@ export default function OrderTrackingScreen() {
       {
         text: 'Cancel Order',
         style: 'destructive',
-        onPress: performCancel,
+        onPress: () => void performCancel(),
       },
     ]);
   };
 
-  const handleAdvanceOrder = () => {
-    const res = advanceOrder(order.id);
+  const handleAdvanceOrder = async () => {
+    const res = await advanceOrder(order.id);
     if (res.ok && res.nextStatus) {
-      setSimMessage(
+      setActionMessage(
         `Simulated status updated to "${ORDER_STATUS_META[res.nextStatus].label}".`
       );
     } else if (res.reason) {
-      setSimMessage(res.reason);
+      setActionMessage(res.reason);
     }
   };
 
-  const handleSimulateReject = () => {
-    const res = simulateOrderRejection(order.id, PROTOTYPE_REJECT_REASON);
+  const handleSimulateReject = async () => {
+    const res = await simulateOrderRejection(order.id, PROTOTYPE_REJECT_REASON);
     if (res.ok) {
-      setSimMessage('Order marked as Rejected in prototype simulation.');
+      setActionMessage('Order marked as Rejected in developer preview.');
     } else if (res.reason) {
-      setSimMessage(res.reason);
+      setActionMessage(res.reason);
     }
   };
 
@@ -158,7 +189,7 @@ export default function OrderTrackingScreen() {
         <Text style={styles.topTitle}>Order Tracking</Text>
 
         <View style={styles.orderIdChip}>
-          <Text style={styles.orderIdChipText}>{order.id}</Text>
+          <Text style={styles.orderIdChipText}>{order.orderNumber}</Text>
         </View>
       </View>
 
@@ -168,6 +199,15 @@ export default function OrderTrackingScreen() {
           styles.scrollContent,
           { paddingBottom: Math.max(insets.bottom + 24, 32) },
         ]}
+        refreshControl={
+          order.isLiveOrder ? (
+            <RefreshControl
+              refreshing={isOrdersLoading}
+              onRefresh={() => void refreshOrders()}
+              tintColor={ColorTokens.brand.primary}
+            />
+          ) : undefined
+        }
         showsVerticalScrollIndicator={false}>
         {/* Status & Prominent Pickup Token Card */}
         <View
@@ -234,7 +274,7 @@ export default function OrderTrackingScreen() {
             <View style={styles.canteenMetaPill}>
               <AppIcon name="clock" size={14} color={ColorTokens.brand.primary} />
               <Text style={styles.canteenMetaText}>
-                {order.canteenName} • ~{order.estimatedPickupMinutes} min est. (sample)
+                {order.canteenName} • ~{order.estimatedPickupMinutes} min est.
               </Text>
             </View>
           )}
@@ -281,9 +321,31 @@ export default function OrderTrackingScreen() {
           <View style={styles.sectionCard}>
             <View style={styles.sectionHeaderRow}>
               <Text style={styles.sectionTitle}>Order Progress</Text>
-              <Text style={styles.updatedAtText}>
-                Updated {order.statusUpdatedAtLabel}
-              </Text>
+              <View style={styles.progressRightRow}>
+                <Text style={styles.updatedAtText}>
+                  Updated {order.statusUpdatedAtLabel}
+                </Text>
+                {order.isLiveOrder ? (
+                  <Pressable
+                    onPress={() => void refreshOrders()}
+                    disabled={isOrdersLoading}
+                    style={({ pressed }) => [
+                      styles.refreshBtn,
+                      pressed && styles.pressed,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Refresh live order status">
+                    {isOrdersLoading ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={ColorTokens.brand.primary}
+                      />
+                    ) : (
+                      <Text style={styles.refreshBtnText}>Refresh</Text>
+                    )}
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
 
             <View style={styles.timeline}>
@@ -349,8 +411,10 @@ export default function OrderTrackingScreen() {
         {/* Student Cancel Order Section */}
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>Student Order Controls</Text>
-            <Text style={styles.updatedAtText}>In-memory prototype</Text>
+            <Text style={styles.sectionTitle}>Order Controls</Text>
+            <Text style={styles.updatedAtText}>
+              {order.isLiveOrder ? 'Live Realtime Sync' : 'Dev Preview'}
+            </Text>
           </View>
 
           {canStudentCancel ? (
@@ -360,10 +424,19 @@ export default function OrderTrackingScreen() {
               </Text>
               <Pressable
                 onPress={handleCancelOrderPress}
-                style={({ pressed }) => [styles.cancelBtn, pressed && styles.pressed]}
+                disabled={isCancelling}
+                style={({ pressed }) => [
+                  styles.cancelBtn,
+                  isCancelling && styles.cancelBtnDisabled,
+                  pressed && !isCancelling && styles.pressed,
+                ]}
                 accessibilityRole="button"
                 accessibilityLabel="Cancel Order">
-                <Text style={styles.cancelBtnText}>Cancel Order</Text>
+                {isCancelling ? (
+                  <ActivityIndicator size="small" color="#991B1B" />
+                ) : (
+                  <Text style={styles.cancelBtnText}>Cancel Order</Text>
+                )}
               </Pressable>
             </>
           ) : !isTerminal ? (
@@ -381,60 +454,62 @@ export default function OrderTrackingScreen() {
               </Text>
             </View>
           )}
-        </View>
 
-        {/* Prototype Lifecycle Simulation Section */}
-        <View style={styles.simCard}>
-          <View style={styles.simHeaderRow}>
-            <View style={styles.simBadge}>
-              <Text style={styles.simBadgeText}>PROTOTYPE LIFECYCLE SIMULATION</Text>
-            </View>
-            <Text style={styles.simSubLabel}>Not synced with live canteen</Text>
-          </View>
-
-          <Text style={styles.simHelp}>
-            In-memory prototype — order stages are simulated locally and not synced with a live canteen or Business Dashboard.
-          </Text>
-
-          {!isTerminal && nextMeta ? (
-            <View style={styles.simActionsCol}>
-              <Pressable
-                onPress={handleAdvanceOrder}
-                style={({ pressed }) => [styles.simBtn, pressed && styles.pressed]}
-                accessibilityRole="button"
-                accessibilityLabel={`Advance to ${nextMeta.label}`}>
-                <Text style={styles.simBtnText}>
-                  Advance to {nextMeta.label}
-                </Text>
-              </Pressable>
-
-              {canCanteenReject && (
-                <Pressable
-                  onPress={handleSimulateReject}
-                  style={({ pressed }) => [
-                    styles.rejectSimBtn,
-                    pressed && styles.pressed,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Simulate Canteen Rejection">
-                  <Text style={styles.rejectSimBtnText}>
-                    Simulate Canteen Rejection
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-          ) : (
-            <View style={styles.simCompletedBox}>
-              <Text style={styles.simCompletedText}>
-                Terminal State Reached ({currentMeta.label}) — all progression and cancellation controls are locked.
-              </Text>
-            </View>
-          )}
-
-          {simMessage ? (
-            <Text style={styles.simFeedback}>{simMessage}</Text>
+          {actionMessage ? (
+            <Text style={styles.simFeedback}>{actionMessage}</Text>
           ) : null}
         </View>
+
+        {/* Prototype Lifecycle Simulation Section — strictly gated to unauthenticated __DEV__ preview */}
+        {showDevSimulation ? (
+          <View style={styles.simCard}>
+            <View style={styles.simHeaderRow}>
+              <View style={styles.simBadge}>
+                <Text style={styles.simBadgeText}>DEV PREVIEW SIMULATION</Text>
+              </View>
+              <Text style={styles.simSubLabel}>Offline __DEV__ only</Text>
+            </View>
+
+            <Text style={styles.simHelp}>
+              Offline developer preview — order stages are simulated locally.
+            </Text>
+
+            {!isTerminal && nextMeta ? (
+              <View style={styles.simActionsCol}>
+                <Pressable
+                  onPress={() => void handleAdvanceOrder()}
+                  style={({ pressed }) => [styles.simBtn, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Advance to ${nextMeta.label}`}>
+                  <Text style={styles.simBtnText}>
+                    Advance to {nextMeta.label}
+                  </Text>
+                </Pressable>
+
+                {canCanteenReject && (
+                  <Pressable
+                    onPress={() => void handleSimulateReject()}
+                    style={({ pressed }) => [
+                      styles.rejectSimBtn,
+                      pressed && styles.pressed,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Simulate Canteen Rejection">
+                    <Text style={styles.rejectSimBtnText}>
+                      Simulate Canteen Rejection
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            ) : (
+              <View style={styles.simCompletedBox}>
+                <Text style={styles.simCompletedText}>
+                  Terminal State Reached ({currentMeta.label}) — all progression and cancellation controls are locked.
+                </Text>
+              </View>
+            )}
+          </View>
+        ) : null}
 
         {/* Order Details & Items */}
         <View style={styles.sectionCard}>
@@ -453,7 +528,23 @@ export default function OrderTrackingScreen() {
             </View>
             <View style={styles.metaRow}>
               <Text style={styles.metaLabel}>Payment</Text>
-              <Text style={styles.metaValue}>{order.paymentLabel}</Text>
+              <View
+                style={[
+                  styles.paymentBadge,
+                  order.paymentStatus === 'COLLECTED_AT_COUNTER' &&
+                    styles.paymentBadgePaid,
+                  order.paymentStatus === 'CANCELLED' &&
+                    styles.paymentBadgeCancelled,
+                ]}>
+                <Text
+                  style={[
+                    styles.paymentBadgeText,
+                    order.paymentStatus === 'CANCELLED' &&
+                      styles.paymentBadgeTextCancelled,
+                  ]}>
+                  {paymentBadgeLabel}
+                </Text>
+              </View>
             </View>
             <View style={styles.metaRow}>
               <Text style={styles.metaLabel}>Placed at</Text>
@@ -477,7 +568,11 @@ export default function OrderTrackingScreen() {
           <View style={styles.divider} />
 
           <View style={styles.itemRow}>
-            <Text style={styles.totalLabel}>Total paid / payable (sample)</Text>
+            <Text style={styles.totalLabel}>
+              {order.paymentStatus === 'COLLECTED_AT_COUNTER'
+                ? 'Total paid'
+                : 'Total payable at counter'}
+            </Text>
             <Text style={styles.totalValue}>
               {formatPaiseToInr(order.totalPaise)}
             </Text>
@@ -741,6 +836,51 @@ const styles = StyleSheet.create({
     color: ColorTokens.text.muted,
     fontSize: 12,
     fontWeight: '600',
+  },
+  progressRightRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  refreshBtn: {
+    backgroundColor: ColorTokens.brand.accentSoft,
+    borderWidth: 1,
+    borderColor: ColorTokens.brand.accent,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+  },
+  refreshBtnText: {
+    color: ColorTokens.brand.primary,
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  cancelBtnDisabled: {
+    opacity: 0.6,
+  },
+  paymentBadge: {
+    backgroundColor: ColorTokens.brand.accentSoft,
+    borderWidth: 1,
+    borderColor: ColorTokens.brand.accent,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  paymentBadgePaid: {
+    backgroundColor: '#D1FAE5',
+    borderColor: '#6EE7B7',
+  },
+  paymentBadgeCancelled: {
+    backgroundColor: '#FEE2E2',
+    borderColor: '#FCA5A5',
+  },
+  paymentBadgeText: {
+    color: ColorTokens.brand.primary,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  paymentBadgeTextCancelled: {
+    color: '#991B1B',
   },
   timeline: {
     marginTop: 2,

@@ -1,12 +1,16 @@
 /**
- * S4 Push Notification Preparation (Architecture & Contracts Only)
+ * S5 Push Notification Preparation & Capability Boundary
  *
- * Milestone S4 intentionally DOES NOT install `expo-notifications`, request OS
- * notification permissions, generate placeholder Expo push tokens, or claim
- * push notifications are active or synced to a backend.
+ * Database persistence & Realtime sync are active in S5:
+ * - `public.notifications`, `public.notification_preferences`, and
+ *   `public.device_push_tokens` tables + RLS policies are deployed in Supabase.
+ * - Order transition triggers insert notifications server-side and stream
+ *   them in-app via Supabase Realtime (`postgres_changes`).
  *
- * This module defines the explicit capability boundary and the 8-step S5
- * integration roadmap so UI and state layers remain cleanly decoupled.
+ * Native OS push delivery remains deferred until push provider setup:
+ * - `expo-notifications` SDK is NOT installed yet (`sdkPackageInstalled: false`).
+ * - Firebase/FCM `google-services.json` and APNs credentials are NOT configured.
+ * - OS permissions are NOT requested and no fake Expo push tokens are generated.
  */
 
 export type PushPermissionStatus =
@@ -17,6 +21,7 @@ export type PushPermissionStatus =
 
 export interface PushCapabilityStatus {
   readonly isConfigured: boolean;
+  readonly schemaReady: boolean;
   readonly sdkPackageInstalled: boolean;
   readonly permissionStatus: PushPermissionStatus;
   readonly expoPushToken: string | null;
@@ -27,68 +32,77 @@ export interface PushIntegrationStep {
   readonly step: number;
   readonly title: string;
   readonly milestone: 'S5';
+  readonly status: 'deployed' | 'deferred';
   readonly details: string;
 }
 
 /**
- * 8-step roadmap required before live push notifications are enabled in S5.
+ * 8-step roadmap tracking what is deployed in Supabase (S5) vs deferred for push credentials.
  */
 export const PUSH_NOTIFICATION_INTEGRATION_PLAN: readonly PushIntegrationStep[] = [
   {
     step: 1,
-    title: 'Expo Notifications SDK 58 & Android Channel Config',
+    title: 'Supabase Notifications, Preferences & Push Token Schema',
     milestone: 'S5',
+    status: 'deployed',
     details:
-      'Install `expo-notifications`, register the Expo config plugin in app.json, and configure high-priority Android notification channels for order status alerts.',
+      'Deployed `public.notifications`, `public.notification_preferences`, and `public.device_push_tokens` in PostgreSQL with strict owner RLS policies.',
   },
   {
     step: 2,
+    title: 'Server-Side Order Transition Triggers & Realtime Sync',
+    milestone: 'S5',
+    status: 'deployed',
+    details:
+      'Database RPC `insert_order_notification_if_enabled` emits notifications on order transitions and streams them live via Supabase Realtime.',
+  },
+  {
+    step: 3,
+    title: 'Server-Enforced Notification Preferences',
+    milestone: 'S5',
+    status: 'deployed',
+    details:
+      'Student preference toggles persist directly to `public.notification_preferences` and filter order alert creation server-side.',
+  },
+  {
+    step: 4,
+    title: 'Expo Notifications SDK & FCM/APNs Credentials',
+    milestone: 'S5',
+    status: 'deferred',
+    details:
+      'Install `expo-notifications`, add Firebase/FCM `google-services.json` and APNs credentials, and register Android high-priority notification channels.',
+  },
+  {
+    step: 5,
     title: 'Post-Login Permission Request Flow',
     milestone: 'S5',
+    status: 'deferred',
     details:
       'Prompt for OS notification permission only after student authentication and an in-app contextual explanation screen.',
   },
   {
-    step: 3,
+    step: 6,
     title: 'Physical-Device Expo Push Token Fetch',
     milestone: 'S5',
+    status: 'deferred',
     details:
       'Verify `Device.isDevice` via `expo-device` before calling `Notifications.getExpoPushTokenAsync` with the EAS projectId.',
   },
   {
-    step: 4,
-    title: 'Supabase Account Token Association',
-    milestone: 'S5',
-    details:
-      'Securely upsert the student device Expo push token into Supabase with device metadata and clear it on sign-out.',
-  },
-  {
-    step: 5,
-    title: 'Supabase Notifications Table & Row-Level Security',
-    milestone: 'S5',
-    details:
-      'Persist student notifications in PostgreSQL with strict RLS policies ensuring students can read and mark only their own alerts.',
-  },
-  {
-    step: 6,
-    title: 'Server-Side Order Transition Triggers',
-    milestone: 'S5',
-    details:
-      'Dispatch notifications from Supabase Edge Functions or database webhooks whenever an order transitions (Placed, Accepted, Preparing, Ready, Completed, Cancelled/Rejected).',
-  },
-  {
     step: 7,
-    title: 'Notification Tap Deep-Link Routing',
+    title: 'Supabase `device_push_tokens` Registration',
     milestone: 'S5',
+    status: 'deferred',
     details:
-      'Listen to notification response events and route safely to `/order-tracking?orderId=...` with fallback handling for expired or missing orders.',
+      'Upsert physical-device Expo push tokens into `public.device_push_tokens` on login and deactivate them on sign-out.',
   },
   {
     step: 8,
-    title: 'Server-Enforced Notification Preferences',
+    title: 'Push Notification Tap Deep-Link Routing',
     milestone: 'S5',
+    status: 'deferred',
     details:
-      'Persist `NotificationPreferences` per student account and filter push dispatch server-side according to each category toggle.',
+      'Listen to background/cold-start notification responses and route safely to `/order-tracking?orderId=...`.',
   },
 ];
 
@@ -102,15 +116,17 @@ export interface PushNotificationAdapter {
 
 const UNCONFIGURED_STATUS: PushCapabilityStatus = {
   isConfigured: false,
+  schemaReady: true,
   sdkPackageInstalled: false,
   permissionStatus: 'not-requested',
   expoPushToken: null,
   statusMessage:
-    'Push notifications are not configured in this S4 prototype. Permissions have not been requested and no device push token is active (planned for S5).',
+    'Live in-app alerts sync via Supabase Realtime. Device push delivery is deferred: public.device_push_tokens is deployed in Supabase, while expo-notifications and Firebase/FCM (google-services.json) / APNs credentials await provider setup.',
 };
 
 /**
- * Safe S4 stub adapter: never triggers OS permission prompts and never fabricates tokens.
+ * Safe adapter: never triggers OS permission prompts and never fabricates push tokens
+ * while `expo-notifications` and FCM/APNs credentials are deferred.
  */
 export const unconfiguredPushAdapter: PushNotificationAdapter = {
   getCapabilityStatus(): PushCapabilityStatus {
@@ -123,10 +139,10 @@ export const unconfiguredPushAdapter: PushNotificationAdapter = {
     return null;
   },
   async registerDeviceWithBackend(_studentId: string): Promise<void> {
-    // No-op in S4 prototype until Supabase + Expo Push integration in S5.
+    // Deferred until expo-notifications SDK + FCM/APNs credentials are configured.
   },
   async unregisterDevice(): Promise<void> {
-    // No-op in S4 prototype until Supabase + Expo Push integration in S5.
+    // Deferred until expo-notifications SDK + FCM/APNs credentials are configured.
   },
 };
 

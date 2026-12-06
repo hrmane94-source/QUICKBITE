@@ -1,100 +1,186 @@
 import {
-  advanceOrderStatus,
+  type CanonicalOrderStatus,
   canTransitionOrderStatus,
+  type Database,
+  formatPaiseToInr,
+  ORDER_NEXT_STATUS,
   ORDER_STATUS_META,
-  type PrototypeOrderStatus,
+  type ServerPaymentStatus,
 } from '@quickbite/shared';
-import { useCallback, useMemo, useReducer } from 'react';
-
 import {
-  type DashboardOrder,
-  INITIAL_DASHBOARD_ORDERS,
-} from '../data/sample-orders';
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
-export type OrderFilterTab = 'ALL' | 'NEW' | 'PREPARING' | 'READY' | 'COMPLETED';
+import { requireBusinessSupabaseClient, supabase } from '../lib/supabase';
 
-interface DashboardState {
-  orders: DashboardOrder[];
-  feedback: { kind: 'success' | 'error'; message: string } | null;
+type OrderRow = Database['public']['Tables']['orders']['Row'];
+type OrderItemRow = Database['public']['Tables']['order_items']['Row'];
+
+interface OrderWithItemsRow extends OrderRow {
+  order_items: OrderItemRow[] | null;
 }
 
-type DashboardAction =
-  | {
-      type: 'ADVANCE_ORDER';
-      orderId: string;
-      nextStatus: PrototypeOrderStatus;
-    }
-  | { type: 'SET_ERROR'; message: string }
-  | { type: 'CLEAR_FEEDBACK' }
-  | { type: 'RESET_SAMPLE' };
+export type OrderFilterTab =
+  | 'ALL'
+  | 'NEW'
+  | 'PREPARING'
+  | 'READY'
+  | 'COMPLETED'
+  | 'CANCELLED_REJECTED';
 
-const initialDashboardState: DashboardState = {
-  orders: INITIAL_DASHBOARD_ORDERS,
-  feedback: null,
-};
+export type RealtimeConnectionStatus =
+  | 'idle'
+  | 'connecting'
+  | 'live'
+  | 'reconnecting';
 
-function dashboardReducer(
-  state: DashboardState,
-  action: DashboardAction
-): DashboardState {
-  switch (action.type) {
-    case 'ADVANCE_ORDER': {
-      const target = state.orders.find((o) => o.id === action.orderId);
-      if (!target) return state;
-      if (!canTransitionOrderStatus(target.status, action.nextStatus)) {
-        return {
-          ...state,
-          feedback: {
-            kind: 'error',
-            message: `Blocked invalid transition for token ${target.pickupToken}.`,
-          },
-        };
-      }
+export interface DashboardOrderItem {
+  id: string;
+  menuItemId: string | null;
+  itemName: string;
+  quantity: number;
+  unitPricePaise: number;
+  lineTotalPaise: number;
+  isVeg: boolean;
+  visualVariant: string;
+}
 
-      const prevLabel = ORDER_STATUS_META[target.status].label;
-      const nextLabel = ORDER_STATUS_META[action.nextStatus].label;
+export interface DashboardOrder {
+  id: string;
+  orderNumber: string;
+  pickupToken: string;
+  canteenId: string;
+  studentId: string | null;
+  customerDisplayName: string;
+  status: CanonicalOrderStatus;
+  paymentMethod: string;
+  paymentStatus: ServerPaymentStatus;
+  subtotalPaise: number;
+  chargesPaise: number;
+  totalPaise: number;
+  estimatedPickupMinutes: number;
+  cancellationReason: string | null;
+  rejectionReason: string | null;
+  createdAt: string;
+  createdAtLabel: string;
+  acceptedAt: string | null;
+  preparingAt: string | null;
+  readyAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  rejectedAt: string | null;
+  items: DashboardOrderItem[];
+}
 
-      return {
-        orders: state.orders.map((order) =>
-          order.id === action.orderId
-            ? { ...order, status: action.nextStatus }
-            : order
-        ),
-        feedback: {
-          kind: 'success',
-          message: `Token ${target.pickupToken} updated: ${prevLabel} → ${nextLabel}`,
-        },
-      };
-    }
+export interface OrderDashboardCounts {
+  total: number;
+  today: number;
+  placed: number;
+  preparing: number;
+  ready: number;
+  completed: number;
+  cancelledRejected: number;
+  activeQueue: number;
+  collectedRevenuePaise: number;
+  pendingCollectionPaise: number;
+}
 
-    case 'SET_ERROR':
-      return {
-        ...state,
-        feedback: { kind: 'error', message: action.message },
-      };
+export interface DashboardFeedback {
+  kind: 'success' | 'error';
+  message: string;
+}
 
-    case 'CLEAR_FEEDBACK':
-      return {
-        ...state,
-        feedback: null,
-      };
+const IST_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
 
-    case 'RESET_SAMPLE':
-      return {
-        orders: INITIAL_DASHBOARD_ORDERS,
-        feedback: {
-          kind: 'success',
-          message: 'Sample kitchen queue reset to initial prototype state.',
-        },
-      };
+const IST_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  day: '2-digit',
+  month: 'short',
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+});
 
-    default:
-      return state;
-  }
+function formatOrderTimestamp(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return isoString;
+  return IST_TIMESTAMP_FORMATTER.format(date);
+}
+
+function getIstDateKey(isoOrDate: string | Date): string {
+  const date = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
+  if (Number.isNaN(date.getTime())) return '';
+  return IST_DATE_FORMATTER.format(date);
+}
+
+function mapOrderItemRow(row: OrderItemRow): DashboardOrderItem {
+  return {
+    id: row.id,
+    menuItemId: row.menu_item_id,
+    itemName: row.item_name,
+    quantity: row.quantity,
+    unitPricePaise: row.unit_price_paise,
+    lineTotalPaise: row.line_total_paise,
+    isVeg: row.is_veg,
+    visualVariant: row.visual_variant,
+  };
+}
+
+function mapOrderRow(
+  row: OrderRow,
+  items: DashboardOrderItem[]
+): DashboardOrder {
+  return {
+    id: row.id,
+    orderNumber: row.order_number,
+    pickupToken: row.pickup_token,
+    canteenId: row.canteen_id,
+    studentId: row.student_id,
+    customerDisplayName: row.customer_display_name,
+    status: row.status as CanonicalOrderStatus,
+    paymentMethod: row.payment_method,
+    paymentStatus: row.payment_status as ServerPaymentStatus,
+    subtotalPaise: row.subtotal_paise,
+    chargesPaise: row.charges_paise,
+    totalPaise: row.total_paise,
+    estimatedPickupMinutes: row.estimated_pickup_minutes,
+    cancellationReason: row.cancellation_reason,
+    rejectionReason: row.rejection_reason,
+    createdAt: row.created_at,
+    createdAtLabel: formatOrderTimestamp(row.created_at),
+    acceptedAt: row.accepted_at,
+    preparingAt: row.preparing_at,
+    readyAt: row.ready_at,
+    completedAt: row.completed_at,
+    cancelledAt: row.cancelled_at,
+    rejectedAt: row.rejected_at,
+    items,
+  };
+}
+
+function mapJoinedOrderRow(row: OrderWithItemsRow): DashboardOrder {
+  const sortedItems = [...(row.order_items ?? [])]
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .map(mapOrderItemRow);
+
+  return mapOrderRow(row, sortedItems);
+}
+
+function sortOrdersNewestFirst(list: DashboardOrder[]): DashboardOrder[] {
+  return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export function matchesFilterTab(
-  status: PrototypeOrderStatus,
+  status: CanonicalOrderStatus,
   tab: OrderFilterTab
 ): boolean {
   switch (tab) {
@@ -108,73 +194,443 @@ export function matchesFilterTab(
       return status === 'READY_FOR_PICKUP';
     case 'COMPLETED':
       return status === 'COMPLETED';
+    case 'CANCELLED_REJECTED':
+      return status === 'CANCELLED' || status === 'REJECTED';
   }
 }
 
-export function useDashboardOrders() {
-  const [state, dispatch] = useReducer(dashboardReducer, initialDashboardState);
+export function useDashboardOrders(canteenId: string | null) {
+  const [orders, setOrders] = useState<DashboardOrder[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [realtimeStatus, setRealtimeStatus] =
+    useState<RealtimeConnectionStatus>('idle');
+  const [busyOrderIds, setBusyOrderIds] = useState<Record<string, boolean>>({});
+  const [feedback, setFeedback] = useState<DashboardFeedback | null>(null);
 
-  const counts = useMemo(() => {
-    let confirmedCount = 0;
-    let preparingCount = 0;
-    let readyCount = 0;
-    let completedCount = 0;
+  const activeCanteenIdRef = useRef<string | null>(canteenId);
+  activeCanteenIdRef.current = canteenId;
 
-    for (const order of state.orders) {
-      if (order.status === 'PLACED') confirmedCount += 1;
-      else if (order.status === 'ACCEPTED' || order.status === 'PREPARING') {
-        preparingCount += 1;
-      } else if (order.status === 'READY_FOR_PICKUP') readyCount += 1;
-      else if (order.status === 'COMPLETED') completedCount += 1;
+  const setOrderBusy = useCallback((orderId: string, busy: boolean) => {
+    setBusyOrderIds((prev) => {
+      if (busy) {
+        return { ...prev, [orderId]: true };
+      }
+      const next = { ...prev };
+      delete next[orderId];
+      return next;
+    });
+  }, []);
+
+  const upsertOrderRow = useCallback((updatedRow: OrderRow) => {
+    setOrders((prev) => {
+      const existing = prev.find((o) => o.id === updatedRow.id);
+      const mapped = mapOrderRow(updatedRow, existing?.items ?? []);
+      if (!existing) {
+        return sortOrdersNewestFirst([mapped, ...prev]);
+      }
+      return prev.map((order) => (order.id === updatedRow.id ? mapped : order));
+    });
+  }, []);
+
+  const fetchSingleOrderWithItems = useCallback(
+    async (orderId: string, targetCanteenId: string) => {
+      if (!supabase) return;
+      const { data, error } = await supabase
+        .from('orders')
+        .select('*, order_items(*)')
+        .eq('id', orderId)
+        .eq('canteen_id', targetCanteenId)
+        .maybeSingle();
+
+      if (error || !data) return;
+      if (activeCanteenIdRef.current !== targetCanteenId) return;
+
+      const mapped = mapJoinedOrderRow(data as unknown as OrderWithItemsRow);
+      setOrders((prev) => {
+        const exists = prev.some((o) => o.id === mapped.id);
+        if (exists) {
+          return prev.map((o) => (o.id === mapped.id ? mapped : o));
+        }
+        return sortOrdersNewestFirst([mapped, ...prev]);
+      });
+    },
+    []
+  );
+
+  const fetchOrders = useCallback(
+    async (mode: 'initial' | 'refresh' = 'initial') => {
+      if (!canteenId || !supabase) {
+        setOrders([]);
+        setIsLoading(false);
+        setIsRefreshing(false);
+        return;
+      }
+
+      if (mode === 'initial') setIsLoading(true);
+      else setIsRefreshing(true);
+
+      try {
+        const { data, error } = await supabase
+          .from('orders')
+          .select('*, order_items(*)')
+          .eq('canteen_id', canteenId)
+          .order('created_at', { ascending: false });
+
+        if (activeCanteenIdRef.current !== canteenId) return;
+
+        if (error) {
+          setFeedback({
+            kind: 'error',
+            message: `Failed to load order queue: ${error.message}`,
+          });
+          return;
+        }
+
+        const mapped = ((data ?? []) as unknown as OrderWithItemsRow[]).map(
+          mapJoinedOrderRow
+        );
+        setOrders(mapped);
+      } catch (err: unknown) {
+        if (activeCanteenIdRef.current !== canteenId) return;
+        setFeedback({
+          kind: 'error',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Unexpected error loading orders.',
+        });
+      } finally {
+        if (activeCanteenIdRef.current === canteenId) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
+      }
+    },
+    [canteenId]
+  );
+
+  useEffect(() => {
+    setFeedback(null);
+    setBusyOrderIds({});
+
+    if (!canteenId || !supabase) {
+      setOrders([]);
+      setRealtimeStatus('idle');
+      return;
+    }
+
+    void fetchOrders('initial');
+
+    setRealtimeStatus('connecting');
+    const channel = supabase
+      .channel(`business-orders:${canteenId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'orders',
+          filter: `canteen_id=eq.${canteenId}`,
+        },
+        (payload) => {
+          if (activeCanteenIdRef.current !== canteenId) return;
+
+          if (payload.eventType === 'INSERT') {
+            const newRow = payload.new as OrderRow;
+            void fetchSingleOrderWithItems(newRow.id, canteenId);
+            return;
+          }
+
+          if (payload.eventType === 'UPDATE') {
+            const updatedRow = payload.new as OrderRow;
+            let needsItemFetch = false;
+            setOrders((prev) => {
+              const existing = prev.find((o) => o.id === updatedRow.id);
+              if (!existing) {
+                needsItemFetch = true;
+                return prev;
+              }
+              const mapped = mapOrderRow(updatedRow, existing.items);
+              return prev.map((o) => (o.id === updatedRow.id ? mapped : o));
+            });
+            if (needsItemFetch) {
+              void fetchSingleOrderWithItems(updatedRow.id, canteenId);
+            }
+            return;
+          }
+
+          if (payload.eventType === 'DELETE') {
+            const oldRow = payload.old as Partial<OrderRow>;
+            if (oldRow.id) {
+              setOrders((prev) => prev.filter((o) => o.id !== oldRow.id));
+            }
+          }
+        }
+      )
+      .subscribe((status) => {
+        if (activeCanteenIdRef.current !== canteenId) return;
+        if (status === 'SUBSCRIBED') {
+          setRealtimeStatus('live');
+        } else if (
+          status === 'CHANNEL_ERROR' ||
+          status === 'TIMED_OUT' ||
+          status === 'CLOSED'
+        ) {
+          setRealtimeStatus('reconnecting');
+        }
+      });
+
+    return () => {
+      if (supabase) {
+        void supabase.removeChannel(channel);
+      }
+    };
+  }, [canteenId, fetchOrders, fetchSingleOrderWithItems]);
+
+  const counts = useMemo<OrderDashboardCounts>(() => {
+    const todayKey = getIstDateKey(new Date());
+    let today = 0;
+    let placed = 0;
+    let preparing = 0;
+    let ready = 0;
+    let completed = 0;
+    let cancelledRejected = 0;
+    let collectedRevenuePaise = 0;
+    let pendingCollectionPaise = 0;
+
+    for (const order of orders) {
+      if (getIstDateKey(order.createdAt) === todayKey) {
+        today += 1;
+      }
+
+      switch (order.status) {
+        case 'PLACED':
+          placed += 1;
+          break;
+        case 'ACCEPTED':
+        case 'PREPARING':
+          preparing += 1;
+          break;
+        case 'READY_FOR_PICKUP':
+          ready += 1;
+          break;
+        case 'COMPLETED':
+          completed += 1;
+          break;
+        case 'CANCELLED':
+        case 'REJECTED':
+          cancelledRejected += 1;
+          break;
+      }
+
+      if (order.paymentStatus === 'COLLECTED_AT_COUNTER') {
+        collectedRevenuePaise += order.totalPaise;
+      } else if (
+        order.paymentStatus === 'PENDING' &&
+        order.status !== 'CANCELLED' &&
+        order.status !== 'REJECTED'
+      ) {
+        pendingCollectionPaise += order.totalPaise;
+      }
     }
 
     return {
-      total: state.orders.length,
-      confirmed: confirmedCount,
-      preparing: preparingCount,
-      ready: readyCount,
-      completed: completedCount,
+      total: orders.length,
+      today,
+      placed,
+      preparing,
+      ready,
+      completed,
+      cancelledRejected,
+      activeQueue: placed + preparing + ready,
+      collectedRevenuePaise,
+      pendingCollectionPaise,
     };
-  }, [state.orders]);
+  }, [orders]);
 
-  const advanceOrder = useCallback(
-    (orderId: string, requestedNext?: PrototypeOrderStatus) => {
-      const target = state.orders.find((o) => o.id === orderId);
+  const transitionOrder = useCallback(
+    async (
+      orderId: string,
+      targetStatus: CanonicalOrderStatus,
+      options?: { reason?: string; markPaymentCollected?: boolean }
+    ): Promise<boolean> => {
+      const target = orders.find((o) => o.id === orderId);
       if (!target) {
-        dispatch({ type: 'SET_ERROR', message: 'Order not found.' });
+        setFeedback({ kind: 'error', message: 'Order not found in queue.' });
         return false;
       }
 
-      const result = advanceOrderStatus(target.status, requestedNext);
-      if (!result.ok) {
-        dispatch({ type: 'SET_ERROR', message: result.reason });
+      if (!canTransitionOrderStatus(target.status, targetStatus)) {
+        setFeedback({
+          kind: 'error',
+          message: `Cannot transition token ${target.pickupToken} from ${ORDER_STATUS_META[target.status].label} to ${ORDER_STATUS_META[targetStatus].label}.`,
+        });
         return false;
       }
 
-      dispatch({
-        type: 'ADVANCE_ORDER',
-        orderId,
-        nextStatus: result.nextStatus,
-      });
-      return true;
+      const trimmedReason = options?.reason?.trim() ?? '';
+      if (targetStatus === 'REJECTED' && !trimmedReason) {
+        setFeedback({
+          kind: 'error',
+          message: 'Please provide a rejection reason before rejecting an order.',
+        });
+        return false;
+      }
+
+      setOrderBusy(orderId, true);
+      try {
+        const client = requireBusinessSupabaseClient();
+        const markPaymentCollected = Boolean(options?.markPaymentCollected);
+
+        const { data, error } = await client.rpc('transition_order_status', {
+          p_order_id: orderId,
+          p_target_status: targetStatus,
+          p_reason: trimmedReason || undefined,
+          p_mark_payment_collected: markPaymentCollected,
+        });
+
+        if (error) {
+          setFeedback({
+            kind: 'error',
+            message: `Failed to update token ${target.pickupToken}: ${error.message}`,
+          });
+          return false;
+        }
+
+        if (data) {
+          upsertOrderRow(data);
+        }
+
+        const prevLabel = ORDER_STATUS_META[target.status].label;
+        const nextLabel = ORDER_STATUS_META[targetStatus].label;
+        const paymentNote =
+          targetStatus === 'COMPLETED' && markPaymentCollected
+            ? ` • ${formatPaiseToInr(target.totalPaise)} collected at counter`
+            : '';
+
+        setFeedback({
+          kind: 'success',
+          message: `Token ${target.pickupToken} updated: ${prevLabel} → ${nextLabel}${paymentNote}`,
+        });
+        return true;
+      } catch (err: unknown) {
+        setFeedback({
+          kind: 'error',
+          message:
+            err instanceof Error ? err.message : 'Unexpected order update error.',
+        });
+        return false;
+      } finally {
+        setOrderBusy(orderId, false);
+      }
     },
-    [state.orders]
+    [orders, setOrderBusy, upsertOrderRow]
   );
 
-  const clearFeedback = useCallback(() => {
-    dispatch({ type: 'CLEAR_FEEDBACK' });
-  }, []);
+  const advanceOrder = useCallback(
+    async (
+      orderId: string,
+      options?: { markPaymentCollected?: boolean }
+    ): Promise<boolean> => {
+      const target = orders.find((o) => o.id === orderId);
+      if (!target) {
+        setFeedback({ kind: 'error', message: 'Order not found.' });
+        return false;
+      }
 
-  const resetSampleOrders = useCallback(() => {
-    dispatch({ type: 'RESET_SAMPLE' });
+      const nextStatus = ORDER_NEXT_STATUS[target.status];
+      if (!nextStatus) {
+        setFeedback({
+          kind: 'error',
+          message: `${ORDER_STATUS_META[target.status].label} orders are in a terminal state.`,
+        });
+        return false;
+      }
+
+      return transitionOrder(orderId, nextStatus, options);
+    },
+    [orders, transitionOrder]
+  );
+
+  const rejectOrder = useCallback(
+    async (orderId: string, reason: string): Promise<boolean> => {
+      return transitionOrder(orderId, 'REJECTED', { reason });
+    },
+    [transitionOrder]
+  );
+
+  const collectCounterPayment = useCallback(
+    async (orderId: string): Promise<boolean> => {
+      const target = orders.find((o) => o.id === orderId);
+      if (!target) {
+        setFeedback({ kind: 'error', message: 'Order not found.' });
+        return false;
+      }
+
+      setOrderBusy(orderId, true);
+      try {
+        const client = requireBusinessSupabaseClient();
+        const { data, error } = await client.rpc(
+          'mark_counter_payment_collected',
+          {
+            p_order_id: orderId,
+          }
+        );
+
+        if (error) {
+          setFeedback({
+            kind: 'error',
+            message: `Failed to collect payment for ${target.pickupToken}: ${error.message}`,
+          });
+          return false;
+        }
+
+        if (data) {
+          upsertOrderRow(data);
+        }
+
+        setFeedback({
+          kind: 'success',
+          message: `Counter payment (${formatPaiseToInr(target.totalPaise)}) collected for token ${target.pickupToken}.`,
+        });
+        return true;
+      } catch (err: unknown) {
+        setFeedback({
+          kind: 'error',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Unexpected payment collection error.',
+        });
+        return false;
+      } finally {
+        setOrderBusy(orderId, false);
+      }
+    },
+    [orders, setOrderBusy, upsertOrderRow]
+  );
+
+  const refreshOrders = useCallback(() => {
+    return fetchOrders('refresh');
+  }, [fetchOrders]);
+
+  const clearFeedback = useCallback(() => {
+    setFeedback(null);
   }, []);
 
   return {
-    orders: state.orders,
+    orders,
     counts,
-    feedback: state.feedback,
+    isLoading,
+    isRefreshing,
+    realtimeStatus,
+    busyOrderIds,
+    feedback,
     advanceOrder,
+    rejectOrder,
+    collectCounterPayment,
+    refreshOrders,
     clearFeedback,
-    resetSampleOrders,
   };
 }

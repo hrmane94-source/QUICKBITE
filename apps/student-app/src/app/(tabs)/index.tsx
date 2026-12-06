@@ -1,10 +1,12 @@
 import { type Href, router } from 'expo-router';
 import { memo, useCallback, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Modal,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -21,11 +23,6 @@ import { ColorTokens, MaxContentWidth, Radii } from '@/constants/theme';
 import {
   formatOperatingHours,
   formatRupeesFromPaise,
-  getActiveCampuses,
-  getCampusById,
-  getCanteenById,
-  getCanteensForCampus,
-  SAMPLE_MENU_ITEMS,
   type SampleMenuItem,
 } from '@/data/sample-catalog';
 import { useCart } from '@/state/cart-context';
@@ -131,6 +128,15 @@ export default function HomeScreen() {
     addItem,
     getItemQuantity,
     totalItems,
+    menuItems,
+    isCatalogLoading,
+    catalogError,
+    isLiveCatalog,
+    refreshCatalog,
+    getActiveCampuses,
+    getCampusById,
+    getCanteenById,
+    getCanteensForCampus,
   } = useCart();
   const { unreadCount } = useNotifications();
 
@@ -146,7 +152,7 @@ export default function HomeScreen() {
   const selectedCampus = getCampusById(selectedCampusId);
   const campusCanteens = useMemo(
     () => getCanteensForCampus(selectedCampusId),
-    [selectedCampusId]
+    [getCanteensForCampus, selectedCampusId]
   );
 
   const campusCanteenMap = useMemo(
@@ -167,17 +173,17 @@ export default function HomeScreen() {
       const canteenMatch =
         canteen.name.toLowerCase().includes(trimmedQuery) ||
         (canteen.description ?? '').toLowerCase().includes(trimmedQuery);
-      const dishMatch = SAMPLE_MENU_ITEMS.some(
+      const dishMatch = menuItems.some(
         (item) =>
           item.canteenId === canteen.id &&
           item.name.toLowerCase().includes(trimmedQuery)
       );
       return canteenMatch || dishMatch;
     });
-  }, [campusCanteens, trimmedQuery]);
+  }, [campusCanteens, menuItems, trimmedQuery]);
 
   const popularDishes = useMemo<SampleMenuItem[]>(() => {
-    const campusDishes = SAMPLE_MENU_ITEMS.filter((item) =>
+    const campusDishes = menuItems.filter((item) =>
       campusCanteenIds.has(item.canteenId)
     );
     if (trimmedQuery) {
@@ -188,8 +194,8 @@ export default function HomeScreen() {
       );
     }
     const popular = campusDishes.filter((item) => item.isPopular);
-    return popular.length > 0 ? popular : campusDishes.slice(0, 4);
-  }, [campusCanteenIds, trimmedQuery]);
+    return popular.length > 0 ? popular : campusDishes.slice(0, 6);
+  }, [campusCanteenIds, menuItems, trimmedQuery]);
 
   const featuredCanteen = filteredCanteens[0];
   const secondaryCanteens = filteredCanteens.slice(1);
@@ -216,7 +222,7 @@ export default function HomeScreen() {
           canteen ?? {}
         )}). Ordering is disabled.`)
       : (dish.unavailableReason ??
-        `${dish.name} is currently unavailable in this sample menu.`);
+        `${dish.name} is currently unavailable right now.`);
 
     setBlockedFeedback(`${title}: ${message}`);
 
@@ -229,7 +235,7 @@ export default function HomeScreen() {
         { text: 'OK', style: 'cancel' },
       ]);
     }
-  }, [handleOpenCanteen]);
+  }, [getCanteenById, handleOpenCanteen]);
 
   const handleAddPopularDish = useCallback(
     (dish: SampleMenuItem) => {
@@ -301,6 +307,13 @@ export default function HomeScreen() {
           styles.scrollContent,
           { paddingBottom: totalItems > 0 ? 104 : 28 },
         ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={isCatalogLoading && campusCanteens.length > 0}
+            onRefresh={() => void refreshCatalog()}
+            tintColor={ColorTokens.brand.primary}
+          />
+        }
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled">
         {/* Campus Selector Pill */}
@@ -315,10 +328,38 @@ export default function HomeScreen() {
             <AppIcon name="chevronDown" size={16} color={ColorTokens.brand.primary} />
           </Pressable>
 
-          <View style={styles.sampleChip}>
-            <Text style={styles.sampleChipText}>Sample data</Text>
+          <View
+            style={[
+              styles.sampleChip,
+              isLiveCatalog && styles.liveChip,
+            ]}>
+            {isLiveCatalog ? <View style={styles.liveDot} /> : null}
+            <Text
+              style={[
+                styles.sampleChipText,
+                isLiveCatalog && styles.liveChipText,
+              ]}>
+              {isLiveCatalog ? 'Live campus menu' : 'Sample data'}
+            </Text>
           </View>
         </View>
+
+        {catalogError ? (
+          <View style={styles.catalogErrorBanner} accessibilityRole="alert">
+            <AppIcon name="error" size={18} color="#991B1B" />
+            <View style={styles.catalogErrorTextWrap}>
+              <Text style={styles.catalogErrorTitle}>Unable to sync live catalog</Text>
+              <Text style={styles.catalogErrorBody}>{catalogError}</Text>
+            </View>
+            <Pressable
+              onPress={() => void refreshCatalog()}
+              style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Retry loading catalog">
+              <Text style={styles.retryBtnText}>Retry</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {/* Hero Headline */}
         <View style={styles.heroWrap}>
@@ -352,14 +393,22 @@ export default function HomeScreen() {
           )}
         </View>
 
-        {hasZeroSearchResults ? (
+        {isCatalogLoading && campusCanteens.length === 0 ? (
+          <View style={styles.emptySearchBox}>
+            <ActivityIndicator size="small" color={ColorTokens.brand.primary} />
+            <Text style={styles.emptySearchTitle}>Loading campus canteens...</Text>
+            <Text style={styles.emptySearchSub}>
+              Fetching live menus and pickup estimates for {selectedCampus.shortLabel}.
+            </Text>
+          </View>
+        ) : hasZeroSearchResults ? (
           <View style={styles.emptySearchBox}>
             <View style={styles.emptySearchIconCircle}>
               <AppIcon name="search" size={22} color={ColorTokens.brand.primary} />
             </View>
             <Text style={styles.emptySearchTitle}>No matching canteens or dishes</Text>
             <Text style={styles.emptySearchSub}>
-              No sample results in {selectedCampus.shortLabel} for “{searchQuery.trim()}”.
+              No results in {selectedCampus.shortLabel} for “{searchQuery.trim()}”.
             </Text>
             <Pressable
               onPress={handleClearSearch}
@@ -385,7 +434,7 @@ export default function HomeScreen() {
                   featuredCanteen.isOpen ? 'Open' : 'Closed'
                 })`}>
                 <CanteenBanner
-                  subtitle={`${featuredCanteen.campusLabel} • Sample Kitchen`}
+                  subtitle={`${featuredCanteen.campusLabel} • Campus Kitchen`}
                   height={152}
                   showBadge
                 />
@@ -438,14 +487,14 @@ export default function HomeScreen() {
                         </View>
                       )}
                       <Text style={styles.featuredHoursText} numberOfLines={1}>
-                        Sample hours: {formatOperatingHours(featuredCanteen)}
+                        Hours: {formatOperatingHours(featuredCanteen)}
                       </Text>
                     </View>
 
                     {!featuredCanteen.isOpen && (
                       <Text style={styles.featuredClosedNotice} numberOfLines={2}>
                         {featuredCanteen.closedNotice ??
-                          'Closed in sample schedule — menu is read-only.'}
+                          'Currently closed — menu is read-only.'}
                       </Text>
                     )}
                   </View>
@@ -553,14 +602,14 @@ export default function HomeScreen() {
                               color={ColorTokens.text.muted}
                             />
                             <Text style={styles.hoursText} numberOfLines={1}>
-                              Sample hours: {formatOperatingHours(canteen)}
+                              Hours: {formatOperatingHours(canteen)}
                             </Text>
                           </View>
 
                           {isClosed && (
                             <Text style={styles.closedNoticeText} numberOfLines={2}>
                               {canteen.closedNotice ??
-                                'Closed in sample schedule — tap to browse read-only menu.'}
+                                'Currently closed — tap to browse read-only menu.'}
                             </Text>
                           )}
                         </View>
@@ -626,7 +675,9 @@ export default function HomeScreen() {
             ) : (
               <View style={styles.emptySearchBox}>
                 <Text style={styles.emptySearchSub}>
-                  No sample dishes match “{searchQuery.trim()}”.
+                  {trimmedQuery
+                    ? `No dishes match “${searchQuery.trim()}”.`
+                    : 'No dishes available in this campus yet.'}
                 </Text>
               </View>
             )}
@@ -634,13 +685,15 @@ export default function HomeScreen() {
         )}
 
         <Text style={styles.disclaimerText}>
-          Sample campus catalog & estimated pickup times for preview only.
+          {isLiveCatalog
+            ? 'Live campus canteen menus • Pay at Counter pilot'
+            : 'Sample campus catalog & estimated pickup times for dev preview only.'}
         </Text>
       </ScrollView>
 
       <FloatingCartBar bottomOffset={12} />
 
-      {/* Sample Campus Picker Modal */}
+      {/* Campus Picker Modal */}
       <Modal
         visible={campusModalVisible}
         transparent
@@ -651,7 +704,7 @@ export default function HomeScreen() {
           onPress={() => setCampusModalVisible(false)}>
           <Pressable style={styles.modalCard} onPress={() => {}}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select sample campus</Text>
+              <Text style={styles.modalTitle}>Select campus</Text>
               <Pressable onPress={() => setCampusModalVisible(false)} hitSlop={8}>
                 <AppIcon name="close" size={20} color={ColorTokens.brand.textPrimary} />
               </Pressable>
@@ -815,6 +868,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   sampleChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     backgroundColor: ColorTokens.surface.cardElevated,
     borderWidth: 1,
     borderColor: ColorTokens.surface.divider,
@@ -822,10 +878,60 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: Radii.pill,
   },
+  liveChip: {
+    backgroundColor: ColorTokens.brand.accentSoft,
+    borderColor: ColorTokens.brand.accent,
+  },
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: ColorTokens.feedback.success,
+  },
   sampleChipText: {
     color: ColorTokens.text.secondary,
     fontSize: 11.5,
     fontWeight: '600',
+  },
+  liveChipText: {
+    color: ColorTokens.brand.primary,
+    fontWeight: '700',
+  },
+  catalogErrorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    borderRadius: Radii.md,
+    padding: 12,
+    marginBottom: 14,
+  },
+  catalogErrorTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  catalogErrorTitle: {
+    color: '#991B1B',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  catalogErrorBody: {
+    color: '#7F1D1D',
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  retryBtn: {
+    backgroundColor: '#991B1B',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radii.sm,
+  },
+  retryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
   },
   heroWrap: {
     marginBottom: 16,

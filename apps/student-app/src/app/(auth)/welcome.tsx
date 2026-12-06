@@ -115,14 +115,14 @@ export default function WelcomeScreen() {
               pressed && styles.pressed,
             ]}
             accessibilityRole="button"
-            accessibilityLabel="Preview Select College onboarding screen">
+            accessibilityLabel="Browse supported college campuses">
             <AppIcon
               name="school"
               size={16}
               color={ColorTokens.brand.primary}
             />
             <Text style={styles.sampleCollegeLinkText}>
-              Select College (Sample)
+              Browse Supported Campuses
             </Text>
             <AppIcon
               name="chevronRight"

@@ -1,5 +1,5 @@
 import { formatPaiseToInr } from '@quickbite/shared';
-import { router } from 'expo-router';
+import { type Href, router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -13,10 +13,23 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ColorTokens, Radii } from '@/constants/theme';
-import { type SamplePaymentMethod, useCart } from '@/state/cart-context';
+import { useAuth } from '@/state/auth-context';
+import { useCart } from '@/state/cart-context';
+
+function createCheckoutIdempotencyKey(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
 
 export default function CheckoutScreen() {
   const insets = useSafeAreaInsets();
+  const { isAuthenticated } = useAuth();
   const {
     cartCanteen,
     cartItems,
@@ -24,29 +37,31 @@ export default function CheckoutScreen() {
     subtotalPaise,
     chargesPaise,
     totalPaise,
+    isLiveCatalog,
     validateCartForCheckout,
     placeOrder,
   } = useCart();
 
-  const [paymentMethod, setPaymentMethod] =
-    useState<SamplePaymentMethod>('PAY_AT_COUNTER');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const submittingRef = useRef(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const idempotencyKeyRef = useRef<string>(createCheckoutIdempotencyKey());
+  const cartSignature = `${cartCanteen?.id ?? 'none'}:${cartItems
+    .map((entry) => `${entry.item.id}=${entry.quantity}`)
+    .join(',')}`;
+  const lastSignatureRef = useRef<string>(cartSignature);
 
   useEffect(() => {
-    return () => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-      }
-    };
-  }, []);
+    if (lastSignatureRef.current !== cartSignature) {
+      lastSignatureRef.current = cartSignature;
+      idempotencyKeyRef.current = createCheckoutIdempotencyKey();
+    }
+  }, [cartSignature]);
 
   const validation = validateCartForCheckout();
   const isCartBlocked = cartItems.length === 0 || !cartCanteen || !validation.ok;
 
-  const handlePlaceOrder = () => {
+  const handlePlaceOrder = async () => {
     if (submittingRef.current || isSubmitting) return;
 
     const currentValidation = validateCartForCheckout();
@@ -59,9 +74,13 @@ export default function CheckoutScreen() {
     submittingRef.current = true;
     setIsSubmitting(true);
 
-    timerRef.current = setTimeout(() => {
-      const result = placeOrder(paymentMethod);
+    try {
+      const result = await placeOrder(
+        'PAY_AT_COUNTER',
+        idempotencyKeyRef.current
+      );
       if (result.ok) {
+        idempotencyKeyRef.current = createCheckoutIdempotencyKey();
         router.replace({
           pathname: '/order-confirmation',
           params: { orderId: result.order.id },
@@ -71,7 +90,15 @@ export default function CheckoutScreen() {
         setIsSubmitting(false);
         setSubmitError(result.reason);
       }
-    }, 320);
+    } catch (err) {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : 'Could not place your order. Please try again.'
+      );
+    }
   };
 
   return (
@@ -89,8 +116,14 @@ export default function CheckoutScreen() {
 
         <Text style={styles.topTitle}>Checkout</Text>
 
-        <View style={styles.samplePill}>
-          <Text style={styles.samplePillText}>Sample mode</Text>
+        <View style={[styles.samplePill, isLiveCatalog && styles.livePill]}>
+          <Text
+            style={[
+              styles.samplePillText,
+              isLiveCatalog && styles.livePillText,
+            ]}>
+            {isLiveCatalog ? 'Pay at Counter' : 'Dev Preview'}
+          </Text>
         </View>
       </View>
 
@@ -116,7 +149,7 @@ export default function CheckoutScreen() {
           </Text>
           <Text style={styles.emptySub}>
             {validation.ok
-              ? 'Add at least one item from a campus canteen before placing a sample order.'
+              ? 'Add at least one item from a campus canteen before placing an order.'
               : validation.reason}
           </Text>
           <Pressable
@@ -137,13 +170,40 @@ export default function CheckoutScreen() {
             style={styles.scroll}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}>
-            {/* Honest Prototype Notice */}
-            <View style={styles.prototypeNotice}>
-              <AppIcon name="shield" size={16} color={ColorTokens.brand.primary} />
-              <Text style={styles.prototypeNoticeText}>
-                In-memory prototype — not sent to a live canteen
-              </Text>
-            </View>
+            {!isAuthenticated ? (
+              <View style={styles.authPromptBanner}>
+                <AppIcon name="lock" size={16} color={ColorTokens.brand.primary} />
+                <View style={styles.authPromptTextWrap}>
+                  <Text style={styles.authPromptTitle}>
+                    {isLiveCatalog
+                      ? 'Sign in required to place live orders'
+                      : 'Developer preview mode'}
+                  </Text>
+                  <Text style={styles.authPromptSub}>
+                    {isLiveCatalog
+                      ? 'Your cart is saved on this device. Sign in to send this order to the canteen kitchen.'
+                      : 'Supabase env is not configured; dev mode allows offline preview orders.'}
+                  </Text>
+                </View>
+                {isLiveCatalog ? (
+                  <Pressable
+                    onPress={() => router.push('/(auth)/login' as Href)}
+                    style={({ pressed }) => [
+                      styles.signInMiniBtn,
+                      pressed && styles.pressed,
+                    ]}>
+                    <Text style={styles.signInMiniBtnText}>Sign In</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : (
+              <View style={styles.prototypeNotice}>
+                <AppIcon name="verifiedUser" size={16} color={ColorTokens.brand.primary} />
+                <Text style={styles.prototypeNoticeText}>
+                  Live canteen order • Server-verified prices & instant pickup token
+                </Text>
+              </View>
+            )}
 
             {submitError ? (
               <View style={styles.errorBanner} accessibilityRole="alert">
@@ -172,12 +232,12 @@ export default function CheckoutScreen() {
               <View style={styles.pickupEstimatePill}>
                 <AppIcon name="clock" size={14} color={ColorTokens.brand.primary} />
                 <Text style={styles.pickupEstimateText}>
-                  Est. preparation: ~{cartCanteen.estimatedPickupMinutes} min (sample data)
+                  Est. preparation: ~{cartCanteen.estimatedPickupMinutes} min
                 </Text>
               </View>
 
               <Text style={styles.pickupExplain}>
-                You will receive a digital pickup token after placing this sample order. Show the token at the canteen counter once ready.
+                You will receive a digital pickup token immediately after placing your order. Show the token at the canteen counter once your order is ready.
               </Text>
             </View>
 
@@ -223,14 +283,14 @@ export default function CheckoutScreen() {
                   </Text>
                 </View>
                 <View style={styles.totalRow}>
-                  <Text style={styles.totalLabel}>Sample charges</Text>
+                  <Text style={styles.totalLabel}>Platform & packaging</Text>
                   <Text style={styles.totalValue}>
                     {formatPaiseToInr(chargesPaise)}
                   </Text>
                 </View>
                 <View style={styles.totalsDivider} />
                 <View style={styles.totalRow}>
-                  <Text style={styles.finalLabel}>Final payable (sample)</Text>
+                  <Text style={styles.finalLabel}>Total payable</Text>
                   <Text style={styles.finalValue}>
                     {formatPaiseToInr(totalPaise)}
                   </Text>
@@ -244,71 +304,52 @@ export default function CheckoutScreen() {
                 <View style={styles.sectionIconBox}>
                   <AppIcon name="wallet" size={18} color={ColorTokens.brand.primary} />
                 </View>
-                <Text style={styles.sectionTitle}>Payment Method (Prototype)</Text>
+                <Text style={styles.sectionTitle}>Payment Method</Text>
               </View>
 
-              <Pressable
-                onPress={() => setPaymentMethod('PAY_AT_COUNTER')}
-                disabled={isSubmitting}
-                style={[
-                  styles.paymentOption,
-                  paymentMethod === 'PAY_AT_COUNTER' && styles.paymentOptionActive,
-                ]}
+              <View
+                style={[styles.paymentOption, styles.paymentOptionActive]}
                 accessibilityRole="radio"
-                accessibilityState={{ checked: paymentMethod === 'PAY_AT_COUNTER' }}>
+                accessibilityState={{ checked: true }}>
                 <View style={styles.paymentOptionLeft}>
                   <AppIcon name="payments" size={20} color={ColorTokens.brand.primary} />
                   <View style={styles.paymentTextWrap}>
                     <View style={styles.paymentTitleRow}>
                       <Text style={styles.paymentTitle}>Pay at Counter</Text>
-                      <View style={styles.simBadge}>
-                        <Text style={styles.simBadgeText}>Sample</Text>
+                      <View style={styles.activeMethodBadge}>
+                        <Text style={styles.activeMethodBadgeText}>Pilot Active</Text>
                       </View>
                     </View>
                     <Text style={styles.paymentSub}>
-                      Pay directly when collecting your order at the canteen counter.
+                      Pay directly by cash or UPI QR when collecting your order at the canteen counter.
                     </Text>
                   </View>
                 </View>
-                <View
-                  style={[
-                    styles.radioOuter,
-                    paymentMethod === 'PAY_AT_COUNTER' && styles.radioOuterActive,
-                  ]}>
-                  {paymentMethod === 'PAY_AT_COUNTER' && <View style={styles.radioInner} />}
+                <View style={[styles.radioOuter, styles.radioOuterActive]}>
+                  <View style={styles.radioInner} />
                 </View>
-              </Pressable>
+              </View>
 
               <Pressable
-                onPress={() => setPaymentMethod('UPI_PROTOTYPE')}
-                disabled={isSubmitting}
-                style={[
-                  styles.paymentOption,
-                  paymentMethod === 'UPI_PROTOTYPE' && styles.paymentOptionActive,
-                ]}
+                disabled
+                style={[styles.paymentOption, styles.paymentOptionDisabled]}
                 accessibilityRole="radio"
-                accessibilityState={{ checked: paymentMethod === 'UPI_PROTOTYPE' }}>
+                accessibilityState={{ checked: false, disabled: true }}
+                accessibilityLabel="Online UPI coming soon, disabled for pilot">
                 <View style={styles.paymentOptionLeft}>
-                  <AppIcon name="wallet" size={20} color={ColorTokens.brand.primary} />
+                  <AppIcon name="wallet" size={20} color={ColorTokens.text.muted} />
                   <View style={styles.paymentTextWrap}>
                     <View style={styles.paymentTitleRow}>
-                      <Text style={styles.paymentTitle}>UPI (Prototype)</Text>
-                      <View style={styles.simBadge}>
-                        <Text style={styles.simBadgeText}>Simulated</Text>
-                      </View>
+                      <Text style={styles.paymentTitleDisabled}>
+                        Online UPI (Coming Soon — Pay at Counter for Pilot)
+                      </Text>
                     </View>
                     <Text style={styles.paymentSub}>
-                      Simulated selection only — no real UPI app or payment occurs.
+                      In-app UPI gateway is disabled for the campus pilot. Use Pay at Counter above.
                     </Text>
                   </View>
                 </View>
-                <View
-                  style={[
-                    styles.radioOuter,
-                    paymentMethod === 'UPI_PROTOTYPE' && styles.radioOuterActive,
-                  ]}>
-                  {paymentMethod === 'UPI_PROTOTYPE' && <View style={styles.radioInner} />}
-                </View>
+                <View style={styles.radioOuter} />
               </Pressable>
             </View>
           </ScrollView>
@@ -320,14 +361,14 @@ export default function CheckoutScreen() {
               { paddingBottom: Math.max(insets.bottom + 14, 22) },
             ]}>
             <View style={styles.amountBar}>
-              <Text style={styles.amountBarLabel}>Final amount (sample)</Text>
+              <Text style={styles.amountBarLabel}>Due at counter</Text>
               <Text style={styles.amountBarValue}>
                 {formatPaiseToInr(totalPaise)}
               </Text>
             </View>
 
             <Pressable
-              onPress={handlePlaceOrder}
+              onPress={() => void handlePlaceOrder()}
               disabled={isSubmitting}
               style={({ pressed }) => [
                 styles.primaryBtn,
@@ -336,7 +377,7 @@ export default function CheckoutScreen() {
               ]}
               accessibilityRole="button"
               accessibilityState={{ disabled: isSubmitting }}
-              accessibilityLabel={`Place sample order for ${formatPaiseToInr(totalPaise)}`}>
+              accessibilityLabel={`Place order for ${formatPaiseToInr(totalPaise)}`}>
               {isSubmitting ? (
                 <View style={styles.loadingRow}>
                   <ActivityIndicator size="small" color="#FAF9F4" />
@@ -385,10 +426,18 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: Radii.pill,
   },
+  livePill: {
+    backgroundColor: ColorTokens.brand.accentSoft,
+    borderColor: ColorTokens.brand.accent,
+  },
   samplePillText: {
     color: ColorTokens.text.secondary,
     fontSize: 11.5,
     fontWeight: '600',
+  },
+  livePillText: {
+    color: ColorTokens.brand.primary,
+    fontWeight: '700',
   },
   scroll: {
     flex: 1,
@@ -414,6 +463,41 @@ const styles = StyleSheet.create({
     color: ColorTokens.brand.primary,
     fontSize: 12.5,
     fontWeight: '700',
+  },
+  authPromptBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: ColorTokens.brand.accentSoft,
+    borderRadius: Radii.md,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: ColorTokens.brand.primary,
+  },
+  authPromptTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  authPromptTitle: {
+    color: ColorTokens.brand.primary,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  authPromptSub: {
+    color: ColorTokens.brand.primary,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  signInMiniBtn: {
+    backgroundColor: ColorTokens.brand.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: Radii.sm,
+  },
+  signInMiniBtnText: {
+    color: '#FAF9F4',
+    fontSize: 12.5,
+    fontWeight: '800',
   },
   errorBanner: {
     flexDirection: 'row',
@@ -577,6 +661,10 @@ const styles = StyleSheet.create({
     borderColor: ColorTokens.brand.primary,
     backgroundColor: ColorTokens.brand.accentSoft,
   },
+  paymentOptionDisabled: {
+    backgroundColor: ColorTokens.surface.cardElevated,
+    opacity: 0.7,
+  },
   paymentOptionLeft: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -590,6 +678,7 @@ const styles = StyleSheet.create({
   paymentTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
   },
   paymentTitle: {
@@ -597,18 +686,22 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     fontWeight: '800',
   },
-  simBadge: {
-    backgroundColor: ColorTokens.surface.cardLight,
-    borderWidth: 1,
-    borderColor: ColorTokens.surface.divider,
-    paddingHorizontal: 7,
-    paddingVertical: 1.5,
+  paymentTitleDisabled: {
+    color: ColorTokens.text.secondary,
+    fontSize: 13.5,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  activeMethodBadge: {
+    backgroundColor: ColorTokens.brand.primary,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
     borderRadius: Radii.pill,
   },
-  simBadgeText: {
-    color: ColorTokens.text.secondary,
+  activeMethodBadgeText: {
+    color: ColorTokens.brand.accent,
     fontSize: 10.5,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   paymentSub: {
     color: ColorTokens.text.secondary,

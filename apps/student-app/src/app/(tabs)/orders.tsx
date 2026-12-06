@@ -5,11 +5,20 @@ import {
   type CanonicalOrderStatus,
 } from '@quickbite/shared';
 import { router } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ColorTokens, Fonts, Radii } from '@/constants/theme';
+import { useAuth } from '@/state/auth-context';
 import { type PlacedOrder, useCart } from '@/state/cart-context';
 
 interface StatusPillStyle {
@@ -68,6 +77,13 @@ function OrderCard({ order }: { order: PlacedOrder }) {
         ? order.rejectionReason
         : undefined;
 
+  const paymentShortLabel =
+    order.paymentStatus === 'COLLECTED_AT_COUNTER'
+      ? 'Paid at Counter'
+      : order.paymentStatus === 'CANCELLED'
+        ? 'Payment Cancelled'
+        : 'Pay at Counter';
+
   return (
     <Pressable
       onPress={() =>
@@ -82,7 +98,7 @@ function OrderCard({ order }: { order: PlacedOrder }) {
         pressed && styles.pressed,
       ]}
       accessibilityRole="button"
-      accessibilityLabel={`Track order ${order.id}, status ${statusMeta.label}, pickup token ${order.pickupToken}`}>
+      accessibilityLabel={`Track order ${order.orderNumber}, status ${statusMeta.label}, pickup token ${order.pickupToken}`}>
       <View style={styles.orderTopRow}>
         <View
           style={[
@@ -137,9 +153,9 @@ function OrderCard({ order }: { order: PlacedOrder }) {
 
       <View style={styles.orderBottomRow}>
         <View>
-          <Text style={styles.orderIdText}>{order.id}</Text>
+          <Text style={styles.orderIdText}>{order.orderNumber}</Text>
           <Text style={styles.orderMetaText}>
-            {order.createdAtLabel} • {order.paymentLabel}
+            {order.createdAtLabel} • {paymentShortLabel}
           </Text>
         </View>
 
@@ -162,7 +178,16 @@ function OrderCard({ order }: { order: PlacedOrder }) {
 
 export default function OrdersScreen() {
   const insets = useSafeAreaInsets();
-  const { totalItems, totalPaise, cartCanteen, orders } = useCart();
+  const { isAuthenticated } = useAuth();
+  const {
+    totalItems,
+    totalPaise,
+    cartCanteen,
+    orders,
+    isOrdersLoading,
+    ordersError,
+    refreshOrders,
+  } = useCart();
 
   const activeOrders = orders.filter(
     (order) => !isTerminalOrderStatus(order.status)
@@ -174,16 +199,60 @@ export default function OrdersScreen() {
   return (
     <View style={styles.screen}>
       <View style={[styles.header, { paddingTop: Math.max(insets.top + 10, 20) }]}>
-        <Text style={styles.headerTitle}>Orders</Text>
-        <Text style={styles.headerSub}>
-          Digital pickup tokens & in-memory session order history
-        </Text>
+        <View style={styles.headerRow}>
+          <View>
+            <Text style={styles.headerTitle}>Orders</Text>
+            <Text style={styles.headerSub}>
+              {isAuthenticated
+                ? 'Live digital pickup tokens & order history'
+                : 'Digital pickup tokens & local session orders'}
+            </Text>
+          </View>
+          {isAuthenticated ? (
+            <Pressable
+              onPress={() => void refreshOrders()}
+              disabled={isOrdersLoading}
+              style={({ pressed }) => [
+                styles.headerRefreshBtn,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Refresh orders">
+              {isOrdersLoading ? (
+                <ActivityIndicator size="small" color={ColorTokens.brand.accent} />
+              ) : (
+                <Text style={styles.headerRefreshText}>Refresh</Text>
+              )}
+            </Pressable>
+          ) : null}
+        </View>
       </View>
 
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}
+        refreshControl={
+          isAuthenticated ? (
+            <RefreshControl
+              refreshing={isOrdersLoading}
+              onRefresh={() => void refreshOrders()}
+              tintColor={ColorTokens.brand.primary}
+            />
+          ) : undefined
+        }
         showsVerticalScrollIndicator={false}>
+        {ordersError ? (
+          <View style={styles.errorBanner} accessibilityRole="alert">
+            <AppIcon name="error" size={17} color="#991B1B" />
+            <Text style={styles.errorBannerText}>{ordersError}</Text>
+            <Pressable
+              onPress={() => void refreshOrders()}
+              style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}>
+              <Text style={styles.retryBtnText}>Retry</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {totalItems > 0 && (
           <Pressable
             onPress={() => router.push('/cart')}
@@ -194,7 +263,7 @@ export default function OrdersScreen() {
               </View>
               <View>
                 <Text style={styles.cardTitle}>
-                  In-memory cart ({totalItems} {totalItems === 1 ? 'item' : 'items'})
+                  Active cart ({totalItems} {totalItems === 1 ? 'item' : 'items'})
                 </Text>
                 <Text style={styles.cardSub}>
                   {cartCanteen?.name ?? 'Canteen'} • {formatPaiseToInr(totalPaise)}
@@ -205,7 +274,15 @@ export default function OrdersScreen() {
           </Pressable>
         )}
 
-        {orders.length > 0 ? (
+        {isOrdersLoading && orders.length === 0 ? (
+          <View style={styles.placeholderCard}>
+            <ActivityIndicator size="small" color={ColorTokens.brand.primary} />
+            <Text style={styles.placeholderTitle}>Loading your orders...</Text>
+            <Text style={styles.placeholderDesc}>
+              Fetching your active tokens and recent campus orders.
+            </Text>
+          </View>
+        ) : orders.length > 0 ? (
           <View style={styles.sectionsStack}>
             {/* Active Orders */}
             <View style={styles.sectionBlock}>
@@ -225,7 +302,7 @@ export default function OrdersScreen() {
               ) : (
                 <View style={styles.emptySectionCard}>
                   <Text style={styles.emptySectionText}>
-                    No active orders in this session.
+                    No active orders right now.
                   </Text>
                 </View>
               )}
@@ -252,7 +329,9 @@ export default function OrdersScreen() {
             )}
 
             <Text style={styles.sessionFooterNote}>
-              In-memory prototype — orders are not synced with a live canteen or persisted across app restarts.
+              {isAuthenticated
+                ? 'Live status updates automatically via Supabase Realtime.'
+                : 'Developer preview mode — offline orders are stored for this session only.'}
             </Text>
           </View>
         ) : (
@@ -262,7 +341,9 @@ export default function OrdersScreen() {
             </View>
             <Text style={styles.placeholderTitle}>No placed orders yet</Text>
             <Text style={styles.placeholderDesc}>
-              Orders placed during this session will appear here with their digital pickup token and status.
+              {isAuthenticated
+                ? 'Orders you place at campus canteens will appear here with their live pickup token.'
+                : 'Orders placed during this session will appear here with their pickup token.'}
             </Text>
             <Pressable
               onPress={() => router.push('/')}
@@ -289,6 +370,52 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
     borderBottomLeftRadius: 24,
     borderBottomRightRadius: 24,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  headerRefreshBtn: {
+    backgroundColor: 'rgba(185, 245, 208, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(185, 245, 208, 0.3)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+  },
+  headerRefreshText: {
+    color: ColorTokens.brand.accent,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    borderRadius: Radii.md,
+    padding: 12,
+  },
+  errorBannerText: {
+    flex: 1,
+    color: '#991B1B',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  retryBtn: {
+    backgroundColor: '#991B1B',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.sm,
+  },
+  retryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '800',
   },
   headerTitle: {
     color: '#FAF9F4',

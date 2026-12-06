@@ -1,5 +1,6 @@
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useState } from 'react';
+import * as Linking from 'expo-linking';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -19,15 +20,92 @@ import {
   PrimaryAuthButton,
 } from '@/components/auth';
 import { ColorTokens, MaxContentWidth, Radii } from '@/constants/theme';
+import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/state/auth-context';
 import {
   resetPasswordFormSchema,
   validateWithSchema,
 } from '@/utils/auth-validation';
 
+interface ParsedRecoveryParams {
+  code?: string;
+  accessToken?: string;
+  refreshToken?: string;
+  recoveryToken?: string;
+}
+
+function parseQueryString(segment: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!segment) return result;
+  for (const pair of segment.split('&')) {
+    if (!pair) continue;
+    const eqIndex = pair.indexOf('=');
+    const rawKey = eqIndex >= 0 ? pair.slice(0, eqIndex) : pair;
+    const rawVal = eqIndex >= 0 ? pair.slice(eqIndex + 1) : '';
+    try {
+      const key = decodeURIComponent(rawKey).trim();
+      const val = decodeURIComponent(rawVal).trim();
+      if (key && val) {
+        result[key] = val;
+      }
+    } catch {
+      // Ignore malformed URI component
+    }
+  }
+  return result;
+}
+
+function extractRecoveryFromUrl(
+  url: string | null | undefined,
+  routeParams: Record<string, string | string[] | undefined>
+): ParsedRecoveryParams {
+  const combined: Record<string, string> = {};
+
+  for (const [key, value] of Object.entries(routeParams)) {
+    const single = Array.isArray(value) ? value[0] : value;
+    if (typeof single === 'string' && single.trim().length > 0) {
+      combined[key] = single.trim();
+    }
+  }
+
+  if (url) {
+    const hashIdx = url.indexOf('#');
+    const queryIdx = url.indexOf('?');
+
+    if (queryIdx >= 0) {
+      const queryEnd = hashIdx > queryIdx ? hashIdx : url.length;
+      Object.assign(
+        combined,
+        parseQueryString(url.slice(queryIdx + 1, queryEnd))
+      );
+    }
+
+    if (hashIdx >= 0) {
+      Object.assign(combined, parseQueryString(url.slice(hashIdx + 1)));
+    }
+  }
+
+  return {
+    code: combined.code,
+    accessToken: combined.access_token,
+    refreshToken: combined.refresh_token,
+    recoveryToken: combined.token_hash ?? combined.token,
+  };
+}
+
 export default function ResetPasswordScreen() {
   const insets = useSafeAreaInsets();
-  const { token } = useLocalSearchParams<{ token?: string }>();
+  const routeParams = useLocalSearchParams<{
+    token?: string;
+    token_hash?: string;
+    code?: string;
+    access_token?: string;
+    refresh_token?: string;
+  }>();
+  const liveUrl = Linking.useURL();
+  const [initialUrl, setInitialUrl] = useState<string | null>(null);
+  const [hasActiveSession, setHasActiveSession] = useState(false);
+
   const {
     completePasswordReset,
     isLoading,
@@ -35,19 +113,37 @@ export default function ResetPasswordScreen() {
     clearFeedback,
   } = useAuth();
 
-  const recoveryToken =
-    typeof token === 'string' && token.trim().length > 0
-      ? token.trim()
-      : undefined;
-
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
-  useFocusEffect(
-    useCallback(() => {
-      clearFeedback();
-    }, [clearFeedback])
+  useEffect(() => {
+    let mounted = true;
+    void Linking.getInitialURL().then((url) => {
+      if (mounted && url) setInitialUrl(url);
+    });
+    if (supabase) {
+      void supabase.auth.getSession().then(({ data }) => {
+        if (mounted && data.session) {
+          setHasActiveSession(true);
+        }
+      });
+    }
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const parsedRecovery = useMemo(
+    () => extractRecoveryFromUrl(liveUrl ?? initialUrl, routeParams),
+    [initialUrl, liveUrl, routeParams]
+  );
+
+  const hasRecoveryContext = Boolean(
+    hasActiveSession ||
+      parsedRecovery.code ||
+      (parsedRecovery.accessToken && parsedRecovery.refreshToken) ||
+      parsedRecovery.recoveryToken
   );
 
   const handleBack = () => {
@@ -76,7 +172,10 @@ export default function ResetPasswordScreen() {
     setFieldErrors({});
     const ok = await completePasswordReset({
       newPassword: validation.data.password,
-      recoveryToken,
+      recoveryToken: parsedRecovery.recoveryToken,
+      accessToken: parsedRecovery.accessToken,
+      refreshToken: parsedRecovery.refreshToken,
+      code: parsedRecovery.code,
     });
 
     if (ok) {
@@ -103,7 +202,7 @@ export default function ResetPasswordScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           <View style={styles.formContainer}>
-            {!recoveryToken ? (
+            {!hasRecoveryContext ? (
               <View style={styles.linkNoticeCard}>
                 <View style={styles.linkNoticeIcon}>
                   <AppIcon
@@ -114,15 +213,15 @@ export default function ResetPasswordScreen() {
                 </View>
                 <View style={styles.linkNoticeTextWrap}>
                   <Text style={styles.linkNoticeTitle}>
-                    Password Update Coming Soon (S5)
+                    Open From Your Recovery Email
                   </Text>
                   <Text style={styles.linkNoticeDesc}>
                     No active recovery link (
                     <Text style={styles.monoText}>
                       quickbite://reset-password
                     </Text>
-                    ) was detected. Password updates connect via Supabase Auth in
-                    milestone S5, and no password will be changed here.
+                    ) was detected. Request a reset link on Forgot Password and
+                    tap the link from your inbox.
                   </Text>
                 </View>
               </View>
@@ -134,8 +233,7 @@ export default function ResetPasswordScreen() {
                   color={ColorTokens.brand.primary}
                 />
                 <Text style={styles.tokenActiveText}>
-                  Recovery link detected (S5 preview). Live verification connects
-                  with Supabase Auth in milestone S5; no password is updated yet.
+                  Recovery session verified. Choose a strong new password below.
                 </Text>
               </View>
             )}

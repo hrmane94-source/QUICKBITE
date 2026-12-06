@@ -1,5 +1,5 @@
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { router } from 'expo-router';
+import { useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -25,18 +25,20 @@ import { loginFormSchema, validateWithSchema } from '@/utils/auth-validation';
 
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
-  const { signIn, isLoading, authError, clearFeedback } = useAuth();
+  const {
+    signIn,
+    resendConfirmationEmail,
+    isLoading,
+    authError,
+    authErrorCode,
+    authNotice,
+    clearFeedback,
+  } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberSession, setRememberSession] = useState(true);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-
-  useFocusEffect(
-    useCallback(() => {
-      clearFeedback();
-    }, [clearFeedback])
-  );
 
   const handleBack = () => {
     clearFeedback();
@@ -73,6 +75,16 @@ export default function LoginScreen() {
     }
   };
 
+  const handleResendConfirmation = async () => {
+    if (isLoading) return;
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setFieldErrors({ email: 'Enter your email address to resend verification' });
+      return;
+    }
+    await resendConfirmationEmail(trimmedEmail);
+  };
+
   return (
     <View style={styles.screen}>
       <AuthHeader
@@ -92,27 +104,44 @@ export default function LoginScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           <View style={styles.formContainer}>
-            <View style={styles.noticeCard}>
-              <View style={styles.noticeIcon}>
-                <AppIcon
-                  name="shield"
-                  size={18}
-                  color={ColorTokens.brand.primary}
-                />
+            {authNotice ? (
+              <View style={styles.noticeCard}>
+                <View style={styles.noticeIcon}>
+                  <AppIcon
+                    name="checkCircle"
+                    size={18}
+                    color={ColorTokens.brand.primary}
+                  />
+                </View>
+                <View style={styles.noticeTextWrap}>
+                  <Text style={styles.noticeTitle}>Account Update</Text>
+                  <Text style={styles.noticeDesc}>{authNotice}</Text>
+                </View>
               </View>
-              <View style={styles.noticeTextWrap}>
-                <Text style={styles.noticeTitle}>
-                  Sign-In Coming Soon (S5)
-                </Text>
-                <Text style={styles.noticeDesc}>
-                  Supabase Authentication connects in milestone S5. Form checks
-                  work locally in this prototype, and no session or token is
-                  created yet.
-                </Text>
-              </View>
-            </View>
+            ) : null}
 
             <FormErrorMessage message={authError} variant="banner" />
+
+            {authErrorCode === 'EMAIL_NOT_CONFIRMED' ? (
+              <Pressable
+                onPress={handleResendConfirmation}
+                disabled={isLoading}
+                style={({ pressed }) => [
+                  styles.resendBtn,
+                  pressed && styles.pressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Resend confirmation email">
+                <AppIcon
+                  name="mail"
+                  size={16}
+                  color={ColorTokens.brand.primary}
+                />
+                <Text style={styles.resendBtnText}>
+                  Resend Confirmation Email
+                </Text>
+              </Pressable>
+            ) : null}
 
             <View style={styles.fieldsCard}>
               <AuthInput
@@ -172,7 +201,7 @@ export default function LoginScreen() {
                       />
                     ) : null}
                   </View>
-                  <Text style={styles.checkboxLabel}>Remember session</Text>
+                  <Text style={styles.checkboxLabel}>Keep me signed in</Text>
                 </Pressable>
 
                 <Pressable
@@ -278,6 +307,23 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 18,
   },
+  resendBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: ColorTokens.brand.accentSoft,
+    borderWidth: 1,
+    borderColor: ColorTokens.brand.primary,
+    borderRadius: Radii.md,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+  },
+  resendBtnText: {
+    color: ColorTokens.brand.primary,
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
   fieldsCard: {
     backgroundColor: ColorTokens.surface.cardLight,
     borderRadius: Radii.lg,
@@ -345,5 +391,8 @@ const styles = StyleSheet.create({
     color: ColorTokens.text.secondary,
     fontSize: 13.5,
     fontWeight: '700',
+  },
+  pressed: {
+    opacity: 0.8,
   },
 });

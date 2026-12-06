@@ -1,6 +1,7 @@
 import { type Href, router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,7 +18,7 @@ import {
   PrimaryAuthButton,
 } from '@/components/auth';
 import { ColorTokens, MaxContentWidth, Radii } from '@/constants/theme';
-import { SAMPLE_CAMPUSES, type SampleCampus } from '@/data/sample-catalog';
+import type { SampleCampus } from '@/data/sample-catalog';
 import { useAuth } from '@/state/auth-context';
 import { useCart } from '@/state/cart-context';
 
@@ -25,7 +26,14 @@ export default function SelectCollegeScreen() {
   const insets = useSafeAreaInsets();
   const { next } = useLocalSearchParams<{ next?: string }>();
   const { selectedCollegeId, setSelectedCollegeId } = useAuth();
-  const { setSelectedCampusId } = useCart();
+  const {
+    campuses,
+    isCatalogLoading,
+    catalogError,
+    isLiveCatalog,
+    refreshCatalog,
+    setSelectedCampusId,
+  } = useCart();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [pendingCollegeId, setPendingCollegeId] = useState<string | null>(
@@ -35,21 +43,21 @@ export default function SelectCollegeScreen() {
   const trimmedQuery = searchQuery.trim().toLowerCase();
 
   const filteredCampuses = useMemo(() => {
-    if (!trimmedQuery) return SAMPLE_CAMPUSES;
-    return SAMPLE_CAMPUSES.filter(
+    if (!trimmedQuery) return campuses;
+    return campuses.filter(
       (campus) =>
         campus.name.toLowerCase().includes(trimmedQuery) ||
         campus.shortLabel.toLowerCase().includes(trimmedQuery) ||
         campus.city.toLowerCase().includes(trimmedQuery)
     );
-  }, [trimmedQuery]);
+  }, [campuses, trimmedQuery]);
 
   const selectedCampus = useMemo(
     () =>
-      SAMPLE_CAMPUSES.find(
+      campuses.find(
         (campus) => campus.id === pendingCollegeId && campus.isActive
       ) ?? null,
-    [pendingCollegeId]
+    [campuses, pendingCollegeId]
   );
 
   const handleBackPress = () => {
@@ -141,11 +149,29 @@ export default function SelectCollegeScreen() {
               color={ColorTokens.brand.primary}
             />
             <Text style={styles.noticeText}>
-              Sample campus list • Approved Supabase colleges coming in S5
+              {isLiveCatalog
+                ? `${campuses.filter((c) => c.isActive).length} active Maharashtra campuses available`
+                : 'Developer preview campus list'}
             </Text>
           </View>
 
-          {filteredCampuses.length > 0 ? (
+          {catalogError ? (
+            <View style={styles.errorBox} accessibilityRole="alert">
+              <AppIcon name="error" size={20} color="#991B1B" />
+              <Text style={styles.errorTitle}>Could not load campuses</Text>
+              <Text style={styles.errorText}>{catalogError}</Text>
+              <PrimaryAuthButton
+                title="Retry"
+                variant="secondary"
+                onPress={() => void refreshCatalog()}
+              />
+            </View>
+          ) : isCatalogLoading && campuses.length === 0 ? (
+            <View style={styles.loadingBox}>
+              <ActivityIndicator size="small" color={ColorTokens.brand.primary} />
+              <Text style={styles.loadingText}>Loading campuses...</Text>
+            </View>
+          ) : filteredCampuses.length > 0 ? (
             <View style={styles.list}>
               {filteredCampuses.map((campus) => (
                 <CollegeSelectionCard
@@ -167,16 +193,19 @@ export default function SelectCollegeScreen() {
               </View>
               <Text style={styles.emptyTitle}>No matching campuses</Text>
               <Text style={styles.emptySubtitle}>
-                No sample colleges matched "{searchQuery.trim()}". Try another
-                college name, campus label, or city.
+                {trimmedQuery
+                  ? `No colleges matched "${searchQuery.trim()}". Try another college name, campus label, or city.`
+                  : 'No campuses are currently listed.'}
               </Text>
-              <View style={styles.emptyAction}>
-                <PrimaryAuthButton
-                  title="Clear search"
-                  variant="secondary"
-                  onPress={() => setSearchQuery('')}
-                />
-              </View>
+              {trimmedQuery ? (
+                <View style={styles.emptyAction}>
+                  <PrimaryAuthButton
+                    title="Clear search"
+                    variant="secondary"
+                    onPress={() => setSearchQuery('')}
+                  />
+                </View>
+              ) : null}
             </View>
           )}
         </View>
@@ -259,6 +288,41 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '600',
     lineHeight: 18,
+  },
+  loadingBox: {
+    backgroundColor: ColorTokens.surface.cardLight,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: ColorTokens.surface.divider,
+    padding: 28,
+    alignItems: 'center',
+    gap: 10,
+  },
+  loadingText: {
+    color: ColorTokens.text.secondary,
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  errorBox: {
+    backgroundColor: '#FEE2E2',
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    padding: 18,
+    alignItems: 'center',
+    gap: 8,
+  },
+  errorTitle: {
+    color: '#991B1B',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  errorText: {
+    color: '#7F1D1D',
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 4,
   },
   list: {
     gap: 10,

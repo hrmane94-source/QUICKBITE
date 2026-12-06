@@ -22,7 +22,6 @@ import {
   PrimaryAuthButton,
 } from '@/components/auth';
 import { ColorTokens, MaxContentWidth, Radii } from '@/constants/theme';
-import { getActiveCampuses, getCampusById } from '@/data/sample-catalog';
 import {
   AVATAR_ACCENT_PRESETS,
   type AvatarColorId,
@@ -74,26 +73,43 @@ export default function EditProfileScreen() {
     user,
     selectedCollegeId,
     prototypeProfile,
+    avatarColorId: authAvatarColorId,
     isAuthenticated,
-    updatePrototypeProfile,
+    isLoading,
+    authError,
+    updateProfile,
   } = useAuth();
-  const { selectedCampusId, setSelectedCampusId } = useCart();
+  const {
+    selectedCampusId,
+    setSelectedCampusId,
+    getActiveCampuses,
+    getCampusById,
+  } = useCart();
 
-  const activeCampuses = useMemo(() => getActiveCampuses(), []);
+  const activeCampuses = useMemo(() => getActiveCampuses(), [getActiveCampuses]);
 
   const initialCollegeId = useMemo(() => {
     const candidate = getCampusById(selectedCollegeId ?? selectedCampusId);
     if (candidate.isActive) return candidate.id;
     return activeCampuses[0]?.id ?? candidate.id;
-  }, [activeCampuses, selectedCampusId, selectedCollegeId]);
+  }, [activeCampuses, getCampusById, selectedCampusId, selectedCollegeId]);
 
   const initialBaseline = useMemo<ProfileFormBaseline>(
     () => ({
       displayName: user?.displayName ?? prototypeProfile.displayName,
       collegeId: initialCollegeId,
-      avatarColorId: prototypeProfile.avatarColorId,
+      avatarColorId: isAuthenticated
+        ? authAvatarColorId
+        : prototypeProfile.avatarColorId,
     }),
-    [initialCollegeId, prototypeProfile.avatarColorId, prototypeProfile.displayName, user?.displayName]
+    [
+      authAvatarColorId,
+      initialCollegeId,
+      isAuthenticated,
+      prototypeProfile.avatarColorId,
+      prototypeProfile.displayName,
+      user?.displayName,
+    ]
   );
 
   const [baseline, setBaseline] = useState<ProfileFormBaseline>(initialBaseline);
@@ -157,7 +173,8 @@ export default function EditProfileScreen() {
     return undefined;
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (isLoading) return;
     const trimmedName = displayName.trim();
     const nextNameError = validateFullName(displayName);
     const isValidCampus = activeCampuses.some((c) => c.id === collegeId);
@@ -173,13 +190,18 @@ export default function EditProfileScreen() {
       return;
     }
 
-    updatePrototypeProfile({
+    const result = await updateProfile({
       displayName: trimmedName,
       collegeId,
       avatarColorId,
     });
-    setSelectedCampusId(collegeId);
 
+    if (!result.ok) {
+      setSaveFeedback(null);
+      return;
+    }
+
+    setSelectedCampusId(collegeId);
     setDisplayName(trimmedName);
     setBaseline({
       displayName: trimmedName,
@@ -187,7 +209,9 @@ export default function EditProfileScreen() {
       avatarColorId,
     });
     setSaveFeedback(
-      'Updated in local prototype memory only — not persisted to a real account or backend (S5).'
+      isAuthenticated
+        ? 'Profile changes saved to your QuickBite account.'
+        : 'Updated in local developer preview memory.'
     );
   };
 
@@ -215,14 +239,16 @@ export default function EditProfileScreen() {
 
           <View style={styles.headerBadge}>
             <Text style={styles.headerBadgeText}>
-              {isAuthenticated ? 'Profile' : 'Prototype Preview'}
+              {isAuthenticated ? 'Account Profile' : 'Dev Preview'}
             </Text>
           </View>
         </View>
 
         <Text style={styles.headerTitle}>Edit Profile</Text>
         <Text style={styles.headerSubtitle}>
-          Update your display details and active campus for this session
+          {isAuthenticated
+            ? 'Update your display name, avatar accent, and active campus'
+            : 'Update your display details in developer preview'}
         </Text>
       </View>
 
@@ -238,20 +264,23 @@ export default function EditProfileScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           <View style={styles.container}>
-            {/* Top Prototype Notice Banner */}
-            <View style={styles.noticeBanner}>
-              <View style={styles.noticeIconBox}>
-                <AppIcon
-                  name="shield"
-                  size={17}
-                  color={ColorTokens.brand.primary}
-                />
+            {!isAuthenticated ? (
+              <View style={styles.noticeBanner}>
+                <View style={styles.noticeIconBox}>
+                  <AppIcon
+                    name="shield"
+                    size={17}
+                    color={ColorTokens.brand.primary}
+                  />
+                </View>
+                <Text style={styles.noticeText}>
+                  Developer preview mode: edits stay local until you sign in to
+                  your QuickBite account.
+                </Text>
               </View>
-              <Text style={styles.noticeText}>
-                Sample profile preview: changes update temporary local session
-                memory only and are not saved to a backend (S5).
-              </Text>
-            </View>
+            ) : null}
+
+            <FormErrorMessage message={authError} variant="banner" />
 
             {/* Save Confirmation Banner */}
             {saveFeedback ? (
@@ -293,7 +322,7 @@ export default function EditProfileScreen() {
                     {selectedCampus.shortLabel} • {previewPreset.label}
                   </Text>
                   <Text style={styles.avatarPhotoNote}>
-                    Profile photo upload awaits S5 storage integration
+                    Avatar accent and initials sync across your student profile
                   </Text>
                 </View>
               </View>
@@ -393,7 +422,7 @@ export default function EditProfileScreen() {
                 </View>
 
                 <Text style={styles.helperText}>
-                  Read-only until verified Supabase Auth integration (S5).
+                  Your verified account email cannot be edited here.
                 </Text>
               </View>
             </View>
@@ -429,8 +458,9 @@ export default function EditProfileScreen() {
             <View style={styles.actionsBlock}>
               <PrimaryAuthButton
                 title="Save Changes"
-                onPress={handleSave}
-                disabled={!isDirty}
+                onPress={() => void handleSave()}
+                disabled={!isDirty || isLoading}
+                loading={isLoading}
                 accessibilityLabel="Save profile changes"
               />
               <PrimaryAuthButton

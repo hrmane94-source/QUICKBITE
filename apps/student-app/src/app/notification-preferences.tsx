@@ -2,6 +2,7 @@ import type { NotificationPreferenceKey } from '@quickbite/shared';
 import { type Href, router } from 'expo-router';
 import { useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon, type AppIconName } from '@/components/app-icon';
 import { ColorTokens, MaxContentWidth, Radii } from '@/constants/theme';
+import { useAuth } from '@/state/auth-context';
 import { useNotifications } from '@/state/notification-context';
 
 interface PreferenceOption {
@@ -90,6 +92,7 @@ interface PreferenceSectionCardProps {
   readonly subtitle: string;
   readonly options: readonly PreferenceOption[];
   readonly values: Record<NotificationPreferenceKey, boolean>;
+  readonly disabled?: boolean;
   readonly onToggle: (key: NotificationPreferenceKey, nextValue: boolean) => void;
 }
 
@@ -98,6 +101,7 @@ function PreferenceSectionCard({
   subtitle,
   options,
   values,
+  disabled = false,
   onToggle,
 }: PreferenceSectionCardProps) {
   return (
@@ -143,6 +147,7 @@ function PreferenceSectionCard({
 
               <Switch
                 value={isEnabled}
+                disabled={disabled}
                 onValueChange={(nextValue) => onToggle(option.key, nextValue)}
                 trackColor={{
                   false: ColorTokens.surface.divider,
@@ -164,15 +169,20 @@ function PreferenceSectionCard({
 
 export default function NotificationPreferencesScreen() {
   const insets = useSafeAreaInsets();
+  const { isAuthenticated, status } = useAuth();
   const {
     preferences,
     pushPrepStatus,
+    isLoading,
     error,
+    lastSyncLabel,
+    refreshNotifications,
     updatePreference,
     resetPreferences,
   } = useNotifications();
 
   const [resetFeedback, setResetFeedback] = useState<string | null>(null);
+  const [isResetting, setIsResetting] = useState(false);
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -183,14 +193,25 @@ export default function NotificationPreferencesScreen() {
   };
 
   const handleToggle = (key: NotificationPreferenceKey, nextValue: boolean) => {
+    if (!isAuthenticated) return;
     setResetFeedback(null);
     void updatePreference(key, nextValue);
   };
 
   const handleResetDefaults = async () => {
-    await resetPreferences();
-    setResetFeedback('Notification preferences restored to S4 defaults.');
+    if (!isAuthenticated || isResetting) return;
+    setIsResetting(true);
+    setResetFeedback(null);
+    try {
+      await resetPreferences();
+      setResetFeedback('Notification preferences restored to defaults.');
+    } finally {
+      setIsResetting(false);
+    }
   };
+
+  const showSignInRequired = status !== 'restoring' && !isAuthenticated;
+  const headerBadgeText = showSignInRequired ? 'Sign In Required' : lastSyncLabel;
 
   return (
     <View style={styles.screen}>
@@ -208,13 +229,13 @@ export default function NotificationPreferencesScreen() {
           </Pressable>
 
           <View style={styles.headerBadge}>
-            <Text style={styles.headerBadgeText}>Prototype S4</Text>
+            <Text style={styles.headerBadgeText}>{headerBadgeText}</Text>
           </View>
         </View>
 
         <Text style={styles.headerTitle}>Notification Preferences</Text>
         <Text style={styles.headerSubtitle}>
-          Choose which campus order and announcement alerts you want once live sync arrives
+          Choose which live campus order and announcement alerts are delivered to your account
         </Text>
       </View>
 
@@ -226,7 +247,7 @@ export default function NotificationPreferencesScreen() {
         ]}
         showsVerticalScrollIndicator={false}>
         <View style={styles.container}>
-          {/* Honest Prototype Banner */}
+          {/* Honest Sync Status Banner */}
           <View style={styles.prototypeBanner}>
             <View style={styles.prototypeIconBox}>
               <AppIcon
@@ -236,7 +257,9 @@ export default function NotificationPreferencesScreen() {
               />
             </View>
             <Text style={styles.prototypeBannerText}>
-              Local prototype preferences only — settings are not synced to an account and push notifications are not yet active (S5).
+              {showSignInRequired
+                ? 'Sign in required — notification preferences are stored per student account in Supabase.'
+                : 'Live in-app notifications synced via Supabase Realtime. Push delivery awaits FCM/APNs credentials.'}
             </Text>
           </View>
 
@@ -254,14 +277,16 @@ export default function NotificationPreferencesScreen() {
                 <View style={styles.pushTitleWrap}>
                   <Text style={styles.pushTitle}>Push Delivery Status</Text>
                   <Text style={styles.pushMeta}>
-                    Permissions not requested • Backend pending (S5)
+                    {pushPrepStatus.schemaReady
+                      ? 'DB schema ready • FCM/APNs credentials deferred'
+                      : 'Permissions not requested • Push deferred'}
                   </Text>
                 </View>
               </View>
 
               <View style={styles.pushStatusPill}>
                 <Text style={styles.pushStatusPillText}>
-                  {pushPrepStatus.isConfigured ? 'Active' : 'S5 Pending'}
+                  {pushPrepStatus.isConfigured ? 'Active' : 'Push Deferred'}
                 </Text>
               </View>
             </View>
@@ -277,10 +302,22 @@ export default function NotificationPreferencesScreen() {
                 color={ColorTokens.brand.highlightDeep}
               />
               <Text style={styles.errorBannerText}>{error}</Text>
+              {isAuthenticated ? (
+                <Pressable
+                  onPress={() => {
+                    setResetFeedback(null);
+                    void refreshNotifications();
+                  }}
+                  style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry loading preferences">
+                  <Text style={styles.retryBtnText}>Retry</Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
 
-          {resetFeedback ? (
+          {!error && resetFeedback ? (
             <View style={styles.feedbackBanner}>
               <AppIcon
                 name="checkCircle"
@@ -291,37 +328,76 @@ export default function NotificationPreferencesScreen() {
             </View>
           ) : null}
 
-          {/* Order Notifications */}
-          <PreferenceSectionCard
-            title="Order Notifications"
-            subtitle="Status transitions from placement through counter pickup"
-            options={ORDER_PREFERENCE_OPTIONS}
-            values={preferences}
-            onToggle={handleToggle}
-          />
+          {showSignInRequired ? (
+            <View style={styles.signInCard}>
+              <View style={styles.signInIconCircle}>
+                <AppIcon
+                  name="shield"
+                  size={24}
+                  color={ColorTokens.brand.primary}
+                />
+              </View>
+              <Text style={styles.signInTitle}>Sign in to manage preferences</Text>
+              <Text style={styles.signInDesc}>
+                Sign in with your student account to customize which order updates and campus announcements are saved to Supabase.
+              </Text>
+              <Pressable
+                onPress={() => router.push('/(auth)/login' as Href)}
+                style={({ pressed }) => [styles.signInBtn, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Sign In">
+                <Text style={styles.signInBtnText}>Sign In</Text>
+              </Pressable>
+            </View>
+          ) : isLoading ? (
+            <View style={styles.loadingCard}>
+              <ActivityIndicator size="small" color={ColorTokens.brand.primary} />
+              <Text style={styles.loadingText}>Loading your saved preferences...</Text>
+            </View>
+          ) : (
+            <>
+              {/* Order Notifications */}
+              <PreferenceSectionCard
+                title="Order Notifications"
+                subtitle="Status transitions from placement through counter pickup"
+                options={ORDER_PREFERENCE_OPTIONS}
+                values={preferences}
+                disabled={isResetting}
+                onToggle={handleToggle}
+              />
 
-          {/* General & Promotional Notifications */}
-          <PreferenceSectionCard
-            title="General & Promotional Notifications"
-            subtitle="Campus canteen updates and optional meal offers"
-            options={GENERAL_PREFERENCE_OPTIONS}
-            values={preferences}
-            onToggle={handleToggle}
-          />
+              {/* General & Promotional Notifications */}
+              <PreferenceSectionCard
+                title="General & Promotional Notifications"
+                subtitle="Campus canteen updates and optional meal offers"
+                options={GENERAL_PREFERENCE_OPTIONS}
+                values={preferences}
+                disabled={isResetting}
+                onToggle={handleToggle}
+              />
 
-          {/* Reset to Defaults */}
-          <Pressable
-            onPress={() => void handleResetDefaults()}
-            style={({ pressed }) => [styles.resetBtn, pressed && styles.pressed]}
-            accessibilityRole="button"
-            accessibilityLabel="Reset to Defaults">
-            <AppIcon
-              name="refresh"
-              size={18}
-              color={ColorTokens.brand.primary}
-            />
-            <Text style={styles.resetBtnText}>Reset to Defaults</Text>
-          </Pressable>
+              {/* Reset to Defaults */}
+              <Pressable
+                onPress={() => void handleResetDefaults()}
+                disabled={isResetting}
+                style={({ pressed }) => [
+                  styles.resetBtn,
+                  isResetting && styles.resetBtnDisabled,
+                  pressed && !isResetting && styles.pressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Reset to Defaults">
+                <AppIcon
+                  name="refresh"
+                  size={18}
+                  color={ColorTokens.brand.primary}
+                />
+                <Text style={styles.resetBtnText}>
+                  {isResetting ? 'Restoring Defaults...' : 'Reset to Defaults'}
+                </Text>
+              </Pressable>
+            </>
+          )}
         </View>
       </ScrollView>
     </View>
@@ -505,6 +581,85 @@ const styles = StyleSheet.create({
     color: ColorTokens.brand.highlightDeep,
     fontSize: 12.5,
     fontWeight: '600',
+  },
+  retryBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#F2A99F',
+    borderRadius: Radii.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  retryBtnText: {
+    color: ColorTokens.brand.highlightDeep,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  signInCard: {
+    backgroundColor: ColorTokens.surface.cardLight,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: ColorTokens.surface.divider,
+    paddingVertical: 28,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    gap: 10,
+  },
+  signInIconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: ColorTokens.brand.accentSoft,
+    borderWidth: 1,
+    borderColor: ColorTokens.brand.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  signInTitle: {
+    color: ColorTokens.brand.textPrimary,
+    fontSize: 17,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  signInDesc: {
+    color: ColorTokens.text.secondary,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+    maxWidth: 320,
+  },
+  signInBtn: {
+    marginTop: 6,
+    backgroundColor: ColorTokens.brand.primary,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 24,
+    paddingVertical: 11,
+  },
+  signInBtnText: {
+    color: ColorTokens.text.inverse,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  loadingCard: {
+    backgroundColor: ColorTokens.surface.cardLight,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: ColorTokens.surface.divider,
+    paddingVertical: 24,
+    paddingHorizontal: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  loadingText: {
+    color: ColorTokens.text.secondary,
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  resetBtnDisabled: {
+    opacity: 0.6,
   },
   feedbackBanner: {
     flexDirection: 'row',

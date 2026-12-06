@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { memo, useCallback, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,8 +18,6 @@ import { ColorTokens, MaxContentWidth, Radii } from '@/constants/theme';
 import {
   formatOperatingHours,
   formatRupeesFromPaise,
-  getCanteenById,
-  getMenuItemsForCanteen,
   MAX_CART_ITEM_QUANTITY,
   type MenuCategory,
   type SampleMenuItem,
@@ -157,17 +156,29 @@ const MenuItemRow = memo(function MenuItemRow({
 export default function CanteenMenuScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const insets = useSafeAreaInsets();
-  const { addItem, incrementItem, decrementItem, getItemQuantity, totalItems } = useCart();
+  const {
+    addItem,
+    incrementItem,
+    decrementItem,
+    getItemQuantity,
+    totalItems,
+    getCanteenById,
+    getMenuItemsForCanteen,
+    isCatalogLoading,
+    catalogError,
+    isLiveCatalog,
+    refreshCatalog,
+  } = useCart();
 
   const normalizedId = Array.isArray(id) ? id[0] : (id ?? '');
   const canteen = useMemo(
     () => (normalizedId ? getCanteenById(normalizedId) : undefined),
-    [normalizedId]
+    [getCanteenById, normalizedId]
   );
 
   const allMenuItems = useMemo(
     () => (canteen ? getMenuItemsForCanteen(canteen.id) : []),
-    [canteen]
+    [canteen, getMenuItemsForCanteen]
   );
 
   const categories = useMemo<MenuCategory[]>(
@@ -243,6 +254,27 @@ export default function CanteenMenuScreen() {
   );
 
   if (!canteen) {
+    if (isCatalogLoading) {
+      return (
+        <View
+          style={[
+            styles.notFoundScreen,
+            {
+              paddingTop: Math.max(insets.top + 20, 32),
+              paddingBottom: Math.max(insets.bottom + 20, 32),
+            },
+          ]}>
+          <View style={styles.notFoundCard}>
+            <ActivityIndicator size="large" color={ColorTokens.brand.primary} />
+            <Text style={styles.notFoundTitle}>Loading canteen menu...</Text>
+            <Text style={styles.notFoundSub}>
+              Fetching live dishes and availability from QuickBite.
+            </Text>
+          </View>
+        </View>
+      );
+    }
+
     return (
       <View
         style={[
@@ -256,10 +288,22 @@ export default function CanteenMenuScreen() {
           <View style={styles.notFoundIconCircle}>
             <AppIcon name="storefront" size={30} color={ColorTokens.brand.primary} />
           </View>
-          <Text style={styles.notFoundTitle}>Canteen not found</Text>
-          <Text style={styles.notFoundSub}>
-            This canteen could not be found in the current sample campus catalog.
+          <Text style={styles.notFoundTitle}>
+            {catalogError ? 'Could not load canteen' : 'Canteen not found'}
           </Text>
+          <Text style={styles.notFoundSub}>
+            {catalogError ??
+              'This canteen could not be found in the active campus catalog.'}
+          </Text>
+          {catalogError ? (
+            <Pressable
+              onPress={() => void refreshCatalog()}
+              style={({ pressed }) => [styles.notFoundBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Retry loading menu">
+              <Text style={styles.notFoundBtnText}>Retry</Text>
+            </Pressable>
+          ) : null}
           <Pressable
             onPress={handleBackToHome}
             style={({ pressed }) => [styles.notFoundBtn, pressed && styles.pressed]}
@@ -278,7 +322,7 @@ export default function CanteenMenuScreen() {
       {/* Top Banner with Floating Back & Cart Controls */}
       <View style={styles.bannerWrap}>
         <CanteenBanner
-          subtitle={`${canteen.campusLabel} • Sample Kitchen`}
+          subtitle={`${canteen.campusLabel} • Campus Kitchen`}
           height={176 + insets.top * 0.35}
         />
 
@@ -315,7 +359,9 @@ export default function CanteenMenuScreen() {
                 {canteen.name}
               </Text>
               <View style={styles.sampleBadge}>
-                <Text style={styles.sampleBadgeText}>Sample menu</Text>
+                <Text style={styles.sampleBadgeText}>
+                  {isLiveCatalog ? 'Live menu' : 'Sample menu'}
+                </Text>
               </View>
             </View>
 
@@ -365,7 +411,7 @@ export default function CanteenMenuScreen() {
               <View style={styles.hoursPill}>
                 <AppIcon name="clock" size={12} color={ColorTokens.text.secondary} />
                 <Text style={styles.hoursPillText}>
-                  Sample hours: {formatOperatingHours(canteen)}
+                  Hours: {formatOperatingHours(canteen)}
                 </Text>
               </View>
             </View>
@@ -377,7 +423,7 @@ export default function CanteenMenuScreen() {
                   <Text style={styles.closedBannerTitle}>Ordering currently closed</Text>
                   <Text style={styles.closedBannerText}>
                     {canteen.closedNotice ??
-                      'This canteen is closed in the sample schedule. You can browse the menu, but adding items is disabled.'}
+                      'This canteen is currently closed. You can browse the menu, but adding items is disabled.'}
                   </Text>
                 </View>
               </View>

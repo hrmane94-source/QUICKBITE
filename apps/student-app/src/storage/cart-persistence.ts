@@ -1,20 +1,8 @@
-/**
- * S3 Cart Persistence Abstraction (`apps/student-app`)
- *
- * NOTE: No disk storage dependency (`@react-native-async-storage/async-storage`
- * or `expo-sqlite`) is installed in `apps/student-app` yet. This module
- * deliberately provides an in-memory session adapter so cart state management
- * is decoupled from storage mechanics without faking cross-restart disk
- * persistence.
- *
- * S5 Upgrade Path:
- * 1. Device persistence across app restarts: implement `CartPersistenceAdapter`
- *    backed by AsyncStorage (or MMKV / SQLite) and swap the exported adapter
- *    instance consumed by `CartProvider`.
- * 2. Cloud / multi-device sync: layer Supabase `cart_items` / `orders` sync on
- *    top of the adapter once authenticated student sessions and backend tables
- *    are wired in S5.
- */
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
+
+const CART_STORAGE_KEY = 'quickbite.student.cart.v1';
+const isSSR = Platform.OS === 'web' && typeof window === 'undefined';
 
 export interface PersistedCartSnapshot {
   readonly selectedCampusId: string;
@@ -26,6 +14,7 @@ export interface PersistedCartSnapshot {
 export interface CartPersistenceAdapter {
   readonly modeLabel: string;
   load(): PersistedCartSnapshot | null;
+  loadAsync(): Promise<PersistedCartSnapshot | null>;
   save(snapshot: PersistedCartSnapshot): void;
   clear(): void;
 }
@@ -39,25 +28,116 @@ function cloneSnapshot(snapshot: PersistedCartSnapshot): PersistedCartSnapshot {
   };
 }
 
-function createInMemoryCartPersistence(): CartPersistenceAdapter {
-  let currentSnapshot: PersistedCartSnapshot | null = null;
+function parseSnapshot(raw: string | null): PersistedCartSnapshot | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const record = parsed as Record<string, unknown>;
+    if (typeof record.selectedCampusId !== 'string') return null;
+
+    const cartCanteenId =
+      typeof record.cartCanteenId === 'string'
+        ? record.cartCanteenId
+        : record.cartCanteenId === null
+          ? null
+          : null;
+
+    const rawQuantities =
+      record.quantities && typeof record.quantities === 'object'
+        ? (record.quantities as Record<string, unknown>)
+        : {};
+    const quantities: Record<string, number> = {};
+    for (const [key, val] of Object.entries(rawQuantities)) {
+      if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+        quantities[key] = Math.trunc(val);
+      }
+    }
+
+    return {
+      selectedCampusId: record.selectedCampusId,
+      cartCanteenId,
+      quantities,
+      updatedAtIso:
+        typeof record.updatedAtIso === 'string'
+          ? record.updatedAtIso
+          : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function readStorageValue(key: string): Promise<string | null> {
+  if (isSSR) return null;
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+    return window.localStorage.getItem(key);
+  }
+  return AsyncStorage.getItem(key);
+}
+
+async function writeStorageValue(key: string, value: string): Promise<void> {
+  if (isSSR) return;
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+    window.localStorage.setItem(key, value);
+    return;
+  }
+  await AsyncStorage.setItem(key, value);
+}
+
+async function removeStorageValue(key: string): Promise<void> {
+  if (isSSR) return;
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+    window.localStorage.removeItem(key);
+    return;
+  }
+  await AsyncStorage.removeItem(key);
+}
+
+function createAsyncStorageCartPersistence(): CartPersistenceAdapter {
+  let cachedSnapshot: PersistedCartSnapshot | null = null;
+
+  if (!isSSR && Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+    cachedSnapshot = parseSnapshot(window.localStorage.getItem(CART_STORAGE_KEY));
+  }
 
   return {
-    modeLabel: 'In-memory session storage (disk persistence awaits S5)',
+    modeLabel: 'Saved locally on this device',
 
     load(): PersistedCartSnapshot | null {
-      return currentSnapshot ? cloneSnapshot(currentSnapshot) : null;
+      return cachedSnapshot ? cloneSnapshot(cachedSnapshot) : null;
+    },
+
+    async loadAsync(): Promise<PersistedCartSnapshot | null> {
+      try {
+        const raw = await readStorageValue(CART_STORAGE_KEY);
+        const parsed = parseSnapshot(raw);
+        cachedSnapshot = parsed ? cloneSnapshot(parsed) : null;
+        return cachedSnapshot ? cloneSnapshot(cachedSnapshot) : null;
+      } catch {
+        return cachedSnapshot ? cloneSnapshot(cachedSnapshot) : null;
+      }
     },
 
     save(snapshot: PersistedCartSnapshot): void {
-      currentSnapshot = cloneSnapshot(snapshot);
+      const cloned = cloneSnapshot(snapshot);
+      cachedSnapshot = cloned;
+      void writeStorageValue(CART_STORAGE_KEY, JSON.stringify(cloned)).catch(() => {
+        // Ignore transient disk write failures; in-memory cache stays consistent.
+      });
     },
 
     clear(): void {
-      currentSnapshot = null;
+      cachedSnapshot = null;
+      void removeStorageValue(CART_STORAGE_KEY).catch(() => {
+        // Ignore transient storage delete failures.
+      });
     },
   };
 }
 
-export const inMemoryCartPersistence: CartPersistenceAdapter =
-  createInMemoryCartPersistence();
+export const cartPersistence: CartPersistenceAdapter =
+  createAsyncStorageCartPersistence();
+
+/** Backward-compatible export alias */
+export const inMemoryCartPersistence: CartPersistenceAdapter = cartPersistence;

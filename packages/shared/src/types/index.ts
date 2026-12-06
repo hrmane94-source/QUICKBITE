@@ -91,3 +91,8 @@ export type CreateTokenInput = z.infer<typeof createTokenSchema>;
 
 export type Payment = z.infer<typeof paymentSchema>;
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
+
+// =============================================================================
+// Supabase Generated Database Types (`quickbite-production`)
+// =============================================================================
+export * from './database';

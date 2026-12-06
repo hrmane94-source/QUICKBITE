@@ -1,5 +1,5 @@
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { router } from 'expo-router';
+import { useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -31,17 +31,12 @@ export default function ForgotPasswordScreen() {
     requestPasswordRecovery,
     isLoading,
     authError,
+    authNotice,
     clearFeedback,
   } = useAuth();
 
   const [email, setEmail] = useState('');
   const [fieldError, setFieldError] = useState<string | undefined>(undefined);
-
-  useFocusEffect(
-    useCallback(() => {
-      clearFeedback();
-    }, [clearFeedback])
-  );
 
   const handleBack = () => {
     clearFeedback();
@@ -70,7 +65,7 @@ export default function ForgotPasswordScreen() {
     <View style={styles.screen}>
       <AuthHeader
         title="Forgot Password"
-        subtitle="Account recovery instructions"
+        subtitle="Send a recovery link to your email"
         onBackPress={handleBack}
       />
 
@@ -85,25 +80,39 @@ export default function ForgotPasswordScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           <View style={styles.formContainer}>
-            <View style={styles.noticeCard}>
-              <View style={styles.noticeIcon}>
-                <AppIcon
-                  name="shield"
-                  size={18}
-                  color={ColorTokens.brand.primary}
-                />
+            {authNotice ? (
+              <View style={styles.noticeCard}>
+                <View style={styles.noticeIcon}>
+                  <AppIcon
+                    name="checkCircle"
+                    size={18}
+                    color={ColorTokens.brand.primary}
+                  />
+                </View>
+                <View style={styles.noticeTextWrap}>
+                  <Text style={styles.noticeTitle}>Recovery Email Sent</Text>
+                  <Text style={styles.noticeDesc}>{authNotice}</Text>
+                </View>
               </View>
-              <View style={styles.noticeTextWrap}>
-                <Text style={styles.noticeTitle}>
-                  Password Recovery Coming Soon (S5)
-                </Text>
-                <Text style={styles.noticeDesc}>
-                  Enter your email to preview recovery validation. Email delivery
-                  connects via Supabase Auth in milestone S5, so no reset email
-                  is sent in this prototype.
-                </Text>
+            ) : (
+              <View style={styles.infoCard}>
+                <View style={styles.noticeIcon}>
+                  <AppIcon
+                    name="mail"
+                    size={18}
+                    color={ColorTokens.brand.primary}
+                  />
+                </View>
+                <View style={styles.noticeTextWrap}>
+                  <Text style={styles.noticeTitle}>Reset via Email Link</Text>
+                  <Text style={styles.noticeDesc}>
+                    Enter your registered QuickBite email address. We will send
+                    you a secure link that opens the password reset screen in
+                    this app.
+                  </Text>
+                </View>
               </View>
-            </View>
+            )}
 
             <FormErrorMessage message={authError} variant="banner" />
 
@@ -135,27 +144,6 @@ export default function ForgotPasswordScreen() {
             />
 
             <View style={styles.linksGroup}>
-              <Pressable
-                onPress={() => {
-                  clearFeedback();
-                  router.push('/(auth)/reset-password');
-                }}
-                style={({ pressed }) => [
-                  styles.secondaryLinkBtn,
-                  pressed && styles.pressed,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Preview Reset Password Screen">
-                <Text style={styles.secondaryLinkText}>
-                  Preview Reset Password Screen
-                </Text>
-                <AppIcon
-                  name="chevronRight"
-                  size={16}
-                  color={ColorTokens.brand.primary}
-                />
-              </Pressable>
-
               <Pressable
                 onPress={handleBack}
                 hitSlop={8}
@@ -208,6 +196,16 @@ const styles = StyleSheet.create({
     backgroundColor: ColorTokens.brand.accentSoft,
     borderRadius: Radii.lg,
     borderWidth: 1,
+    borderColor: ColorTokens.brand.primary,
+    padding: 14,
+  },
+  infoCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    backgroundColor: ColorTokens.brand.accentSoft,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
     borderColor: ColorTokens.brand.accent,
     padding: 14,
   },
@@ -245,22 +243,6 @@ const styles = StyleSheet.create({
     gap: 14,
     paddingTop: 4,
   },
-  secondaryLinkBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: Radii.pill,
-    backgroundColor: ColorTokens.surface.cardElevated,
-    borderWidth: 1,
-    borderColor: ColorTokens.surface.divider,
-  },
-  secondaryLinkText: {
-    color: ColorTokens.brand.primary,
-    fontSize: 13.5,
-    fontWeight: '700',
-  },
   backLinkText: {
     color: ColorTokens.brand.primary,
     fontSize: 14,
@@ -270,8 +252,5 @@ const styles = StyleSheet.create({
     color: ColorTokens.text.secondary,
     fontSize: 13.5,
     fontWeight: '700',
-  },
-  pressed: {
-    opacity: 0.8,
   },
 });

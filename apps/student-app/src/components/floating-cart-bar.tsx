@@ -11,7 +11,7 @@ interface FloatingCartBarProps {
 }
 
 export function FloatingCartBar({ bottomOffset = 16 }: FloatingCartBarProps) {
-  const { totalItems, subtotalPaise, cartCanteen } = useCart();
+  const { totalItems, subtotalPaise, cartCanteen, isLiveCatalog } = useCart();
 
   if (totalItems <= 0) {
     return null;
@@ -33,7 +33,7 @@ export function FloatingCartBar({ bottomOffset = 16 }: FloatingCartBarProps) {
               {cartCanteen?.name ?? 'Your order'}
             </Text>
             <Text style={styles.metaText}>
-              {formatRupeesFromPaise(subtotalPaise)} • Sample cart
+              {formatRupeesFromPaise(subtotalPaise)} • {isLiveCatalog ? 'Cart' : 'Sample cart'}
             </Text>
           </View>
         </View>

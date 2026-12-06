@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@quickbite/shared": "^0.1.0",
+    "@supabase/supabase-js": "^2.120.0",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },

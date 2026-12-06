@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon, type AppIconName } from '@/components/app-icon';
 import { ColorTokens, MaxContentWidth, Radii } from '@/constants/theme';
+import { useAuth } from '@/state/auth-context';
 import {
   type NotificationSection,
   useNotifications,
@@ -128,6 +129,8 @@ const KNOWN_SAFE_ROUTES: Record<string, Href> = {
 };
 
 const SAFE_CANTEEN_ROUTE_PATTERN = /^\/canteen\/[a-zA-Z0-9-]+$/;
+const SAFE_ORDER_TRACKING_ROUTE_PATTERN =
+  /^\/order-tracking\?orderId=[a-zA-Z0-9-]+$/;
 
 /**
  * Resolves an optional notification actionRoute against known Student App routes
@@ -140,7 +143,10 @@ function resolveSafeAppRoute(route?: string): Href | null {
   if (trimmed in KNOWN_SAFE_ROUTES) {
     return KNOWN_SAFE_ROUTES[trimmed];
   }
-  if (SAFE_CANTEEN_ROUTE_PATTERN.test(trimmed)) {
+  if (
+    SAFE_CANTEEN_ROUTE_PATTERN.test(trimmed) ||
+    SAFE_ORDER_TRACKING_ROUTE_PATTERN.test(trimmed)
+  ) {
     return trimmed as Href;
   }
   return null;
@@ -306,6 +312,7 @@ function NotificationCard({
 
 export default function NotificationsScreen() {
   const insets = useSafeAreaInsets();
+  const { isAuthenticated, status } = useAuth();
   const {
     notifications,
     groupedNotifications,
@@ -357,7 +364,7 @@ export default function NotificationsScreen() {
 
   const handleCardPress = (item: StudentNotification) => {
     const wasUnread = !item.isRead;
-    if (wasUnread) {
+    if (wasUnread && isAuthenticated) {
       void markAsRead(item.id);
     }
 
@@ -389,46 +396,51 @@ export default function NotificationsScreen() {
       return;
     }
 
-    if (wasUnread) {
+    if (wasUnread && isAuthenticated) {
       showFeedback('Marked as read');
     }
   };
 
-  const handleMarkSingleRead = (id: string) => {
-    void markAsRead(id);
+  const handleMarkSingleRead = async (id: string) => {
+    await markAsRead(id);
     showFeedback('Marked as read');
   };
 
-  const handleMarkAllRead = () => {
+  const handleMarkAllRead = async () => {
     if (unreadCount === 0) return;
-    void markAllAsRead();
+    await markAllAsRead();
     showFeedback('All notifications marked as read');
   };
 
-  const handleClearRead = () => {
+  const handleClearRead = async () => {
     if (notifications.length <= unreadCount) return;
-    void clearAllRead();
+    await clearAllRead();
     showFeedback('Cleared read notifications');
   };
 
-  const handleClearAll = () => {
+  const handleClearAll = async () => {
     if (notifications.length === 0) return;
-    void clearAllNotifications();
-    showFeedback('Cleared all sample notifications');
+    await clearAllNotifications();
+    showFeedback('Cleared all notifications');
   };
 
-  const handleRestoreSamples = () => {
-    void restoreSampleNotifications();
-    showFeedback('Sample notifications restored');
+  const handleRestoreSamples = async () => {
+    if (isAuthenticated || !__DEV__) return;
+    await restoreSampleNotifications();
+    showFeedback('Offline __DEV__ sample alerts loaded');
   };
 
+  const showSignInRequired =
+    status !== 'restoring' && !isAuthenticated && notifications.length === 0;
   const readCount = Math.max(0, notifications.length - unreadCount);
   const nonEmptySections: readonly NotificationSection[] =
     groupedNotifications.filter((section) => section.items.length > 0);
-  const showInitialLoading = isLoading && notifications.length === 0;
-  const showFullErrorState = Boolean(error) && notifications.length === 0;
+  const showInitialLoading =
+    (status === 'restoring' || isLoading) && notifications.length === 0;
+  const showFullErrorState =
+    !showSignInRequired && Boolean(error) && notifications.length === 0;
   const showEmptyState =
-    !isLoading && !error && notifications.length === 0;
+    !showSignInRequired && !showInitialLoading && !error && notifications.length === 0;
 
   return (
     <View style={styles.screen}>
@@ -458,7 +470,11 @@ export default function NotificationsScreen() {
                   styles.unreadCountText,
                   unreadCount === 0 && styles.unreadCountTextCaughtUp,
                 ]}>
-                {unreadCount > 0 ? `${unreadCount} unread` : 'All caught up'}
+                {showSignInRequired
+                  ? 'Sign in required'
+                  : unreadCount > 0
+                    ? `${unreadCount} unread`
+                    : 'All caught up'}
               </Text>
             </View>
 
@@ -492,7 +508,7 @@ export default function NotificationsScreen() {
           />
         }>
         <View style={styles.container}>
-          {/* Honest Prototype Disclosure Strip */}
+          {/* Honest Realtime Sync Disclosure Strip */}
           <View style={styles.prototypeStrip}>
             <View style={styles.prototypeIconWrap}>
               <AppIcon
@@ -502,101 +518,113 @@ export default function NotificationsScreen() {
               />
             </View>
             <Text style={styles.prototypeStripText}>
-              Sample notifications (local prototype) — live push & canteen server alerts connect in S5.
+              {isAuthenticated
+                ? 'Live in-app notifications synced via Supabase Realtime. Push delivery awaits FCM/APNs credentials.'
+                : 'Sign in to receive live in-app notifications synced via Supabase Realtime.'}
             </Text>
           </View>
 
           {/* Action Bar */}
-          <View style={styles.actionBar}>
-            <Pressable
-              onPress={handleMarkAllRead}
-              disabled={unreadCount === 0 || isLoading}
-              style={({ pressed }) => [
-                styles.actionPill,
-                (unreadCount === 0 || isLoading) && styles.actionPillDisabled,
-                pressed && unreadCount > 0 && !isLoading && styles.pressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Mark all as read"
-              accessibilityState={{ disabled: unreadCount === 0 || isLoading }}>
-              <AppIcon
-                name="doneAll"
-                size={15}
-                color={
-                  unreadCount === 0 || isLoading
-                    ? ColorTokens.text.muted
-                    : ColorTokens.brand.primary
-                }
-              />
-              <Text
-                style={[
-                  styles.actionPillText,
-                  (unreadCount === 0 || isLoading) && styles.actionPillTextDisabled,
-                ]}>
-                Mark all as read
-              </Text>
-            </Pressable>
-
-            {readCount > 0 && (
+          {!showSignInRequired && (
+            <View style={styles.actionBar}>
               <Pressable
-                onPress={handleClearRead}
-                disabled={isLoading}
+                onPress={() => void handleMarkAllRead()}
+                disabled={!isAuthenticated || unreadCount === 0 || isLoading}
                 style={({ pressed }) => [
                   styles.actionPill,
-                  isLoading && styles.actionPillDisabled,
-                  pressed && !isLoading && styles.pressed,
+                  (!isAuthenticated || unreadCount === 0 || isLoading) &&
+                    styles.actionPillDisabled,
+                  pressed &&
+                    isAuthenticated &&
+                    unreadCount > 0 &&
+                    !isLoading &&
+                    styles.pressed,
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel="Clear read notifications">
+                accessibilityLabel="Mark all as read"
+                accessibilityState={{
+                  disabled: !isAuthenticated || unreadCount === 0 || isLoading,
+                }}>
                 <AppIcon
-                  name="trash"
-                  size={14}
-                  color={ColorTokens.text.secondary}
+                  name="doneAll"
+                  size={15}
+                  color={
+                    !isAuthenticated || unreadCount === 0 || isLoading
+                      ? ColorTokens.text.muted
+                      : ColorTokens.brand.primary
+                  }
                 />
-                <Text style={styles.actionPillSecondaryText}>Clear read</Text>
+                <Text
+                  style={[
+                    styles.actionPillText,
+                    (!isAuthenticated || unreadCount === 0 || isLoading) &&
+                      styles.actionPillTextDisabled,
+                  ]}>
+                  Mark all as read
+                </Text>
               </Pressable>
-            )}
 
-            {notifications.length > 0 && (
+              {isAuthenticated && readCount > 0 && (
+                <Pressable
+                  onPress={() => void handleClearRead()}
+                  disabled={isLoading}
+                  style={({ pressed }) => [
+                    styles.actionPill,
+                    isLoading && styles.actionPillDisabled,
+                    pressed && !isLoading && styles.pressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear read notifications">
+                  <AppIcon
+                    name="trash"
+                    size={14}
+                    color={ColorTokens.text.secondary}
+                  />
+                  <Text style={styles.actionPillSecondaryText}>Clear read</Text>
+                </Pressable>
+              )}
+
+              {isAuthenticated && notifications.length > 0 && (
+                <Pressable
+                  onPress={() => void handleClearAll()}
+                  disabled={isLoading}
+                  style={({ pressed }) => [
+                    styles.actionPill,
+                    isLoading && styles.actionPillDisabled,
+                    pressed && !isLoading && styles.pressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear all notifications">
+                  <AppIcon
+                    name="close"
+                    size={14}
+                    color={ColorTokens.brand.highlightDeep}
+                  />
+                  <Text style={styles.actionPillDangerText}>Clear all</Text>
+                </Pressable>
+              )}
+
               <Pressable
-                onPress={handleClearAll}
-                disabled={isLoading}
+                onPress={handleOpenPreferences}
                 style={({ pressed }) => [
                   styles.actionPill,
-                  isLoading && styles.actionPillDisabled,
-                  pressed && !isLoading && styles.pressed,
+                  styles.preferencesPill,
+                  pressed && styles.pressed,
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel="Clear all notifications">
+                accessibilityLabel="Preferences">
                 <AppIcon
-                  name="close"
+                  name="sliders"
                   size={14}
-                  color={ColorTokens.brand.highlightDeep}
+                  color={ColorTokens.brand.primary}
                 />
-                <Text style={styles.actionPillDangerText}>Clear all</Text>
+                <Text style={styles.actionPillText}>Preferences</Text>
               </Pressable>
-            )}
-
-            <Pressable
-              onPress={handleOpenPreferences}
-              style={({ pressed }) => [
-                styles.actionPill,
-                styles.preferencesPill,
-                pressed && styles.pressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Preferences">
-              <AppIcon
-                name="sliders"
-                size={14}
-                color={ColorTokens.brand.primary}
-              />
-              <Text style={styles.actionPillText}>Preferences</Text>
-            </Pressable>
-          </View>
+            </View>
+          )}
 
           {/* Subtle Feedback Toast Banner */}
-          {feedbackMessage && (
+          {!error && feedbackMessage && (
             <View style={styles.feedbackBanner} accessibilityLiveRegion="polite">
               <AppIcon
                 name="checkCircle"
@@ -619,12 +647,72 @@ export default function NotificationsScreen() {
                 <Text style={styles.inlineErrorText}>{error}</Text>
               </View>
               <Pressable
-                onPress={() => void refreshNotifications()}
+                onPress={() => {
+                  setFeedbackMessage(null);
+                  void refreshNotifications();
+                }}
                 style={({ pressed }) => [styles.retrySmallBtn, pressed && styles.pressed]}
                 accessibilityRole="button"
                 accessibilityLabel="Retry loading notifications">
                 <Text style={styles.retrySmallBtnText}>Retry</Text>
               </Pressable>
+            </View>
+          )}
+
+          {/* Sign-In Required State */}
+          {showSignInRequired && (
+            <View style={styles.stateCard}>
+              <View style={styles.emptyIconCircle}>
+                <AppIcon
+                  name="shield"
+                  size={28}
+                  color={ColorTokens.brand.primary}
+                />
+              </View>
+              <Text style={styles.stateTitle}>Sign in to view notifications</Text>
+              <Text style={styles.stateSub}>
+                Live order status alerts and campus canteen announcements are synced to your student account.
+              </Text>
+
+              <View style={styles.emptyActionsWrap}>
+                <Pressable
+                  onPress={() => router.push('/(auth)/login' as Href)}
+                  style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Sign In">
+                  <Text style={styles.primaryBtnText}>Sign In</Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={handleOpenPreferences}
+                  style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Notification Settings">
+                  <AppIcon
+                    name="sliders"
+                    size={15}
+                    color={ColorTokens.brand.primary}
+                  />
+                  <Text style={styles.secondaryBtnText}>Notification Settings</Text>
+                </Pressable>
+
+                {__DEV__ && (
+                  <Pressable
+                    onPress={() => void handleRestoreSamples()}
+                    style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Preview Offline Samples">
+                    <AppIcon
+                      name="refresh"
+                      size={15}
+                      color={ColorTokens.brand.primary}
+                    />
+                    <Text style={styles.secondaryBtnText}>
+                      Preview Offline Samples (__DEV__)
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
             </View>
           )}
 
@@ -635,9 +723,9 @@ export default function NotificationsScreen() {
                 size="large"
                 color={ColorTokens.brand.primary}
               />
-              <Text style={styles.stateTitle}>Loading sample notifications...</Text>
+              <Text style={styles.stateTitle}>Loading notifications...</Text>
               <Text style={styles.stateSub}>
-                Checking local prototype alert feed
+                Syncing your live campus alert feed
               </Text>
               <View style={styles.skeletonList}>
                 <View style={styles.skeletonCard} />
@@ -659,7 +747,10 @@ export default function NotificationsScreen() {
               <Text style={styles.stateTitle}>Unable to load notifications</Text>
               <Text style={styles.stateSub}>{error}</Text>
               <Pressable
-                onPress={() => void refreshNotifications()}
+                onPress={() => {
+                  setFeedbackMessage(null);
+                  void refreshNotifications();
+                }}
                 style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
                 accessibilityRole="button"
                 accessibilityLabel="Retry">
@@ -685,21 +776,21 @@ export default function NotificationsScreen() {
               </View>
               <Text style={styles.stateTitle}>No notifications yet</Text>
               <Text style={styles.stateSub}>
-                Order updates and campus announcements will appear here once active.
+                Order status updates and campus canteen announcements will appear here automatically.
               </Text>
 
               <View style={styles.emptyActionsWrap}>
                 <Pressable
-                  onPress={handleRestoreSamples}
+                  onPress={() => void refreshNotifications()}
                   style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
                   accessibilityRole="button"
-                  accessibilityLabel="Restore Sample Alerts">
+                  accessibilityLabel="Refresh Notifications">
                   <AppIcon
                     name="refresh"
                     size={16}
                     color={ColorTokens.text.inverse}
                   />
-                  <Text style={styles.primaryBtnText}>Restore Sample Alerts</Text>
+                  <Text style={styles.primaryBtnText}>Refresh</Text>
                 </Pressable>
 
                 <Pressable
@@ -719,7 +810,8 @@ export default function NotificationsScreen() {
           )}
 
           {/* Grouped Notifications List (Today / Yesterday / Earlier) */}
-          {!showInitialLoading &&
+          {!showSignInRequired &&
+            !showInitialLoading &&
             !showFullErrorState &&
             nonEmptySections.map((section) => (
               <View key={section.label} style={styles.sectionBlock}>
@@ -738,7 +830,7 @@ export default function NotificationsScreen() {
                       key={item.id}
                       item={item}
                       onPressCard={handleCardPress}
-                      onPressMarkRead={handleMarkSingleRead}
+                      onPressMarkRead={(id) => void handleMarkSingleRead(id)}
                     />
                   ))}
                 </View>

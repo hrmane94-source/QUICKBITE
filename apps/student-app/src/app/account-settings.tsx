@@ -18,10 +18,11 @@ import { PrimaryAuthButton } from '@/components/auth';
 import { ColorTokens, MaxContentWidth, Radii } from '@/constants/theme';
 import { type AuthActionResult, useAuth } from '@/state/auth-context';
 
-function confirmLogout(onConfirm: () => void): void {
+function confirmLogout(isAuthenticated: boolean, onConfirm: () => void): void {
   const title = 'Sign out of QuickBite?';
-  const message =
-    'In the live app, signing out clears your active session and requires re-authentication before placing orders. Proceed to check prototype sign-out status?';
+  const message = isAuthenticated
+    ? 'Signing out ends your active session on this device. You will need to sign in again before placing orders.'
+    : 'No live account session is active. Return to the Welcome screen?';
 
   if (Platform.OS === 'web') {
     const confirmed =
@@ -36,7 +37,7 @@ function confirmLogout(onConfirm: () => void): void {
 
   Alert.alert(title, message, [
     { text: 'Cancel', style: 'cancel' },
-    { text: 'Check Sign-Out Status', style: 'destructive', onPress: onConfirm },
+    { text: 'Sign Out', style: 'destructive', onPress: onConfirm },
   ]);
 }
 
@@ -68,9 +69,12 @@ export default function AccountSettingsScreen() {
   };
 
   const handleLogoutPress = () => {
-    confirmLogout(async () => {
+    confirmLogout(isAuthenticated, async () => {
       const result = await signOut();
       setLogoutResult(result);
+      if (result.ok) {
+        router.replace('/(auth)/welcome' as Href);
+      }
     });
   };
 
@@ -78,11 +82,14 @@ export default function AccountSettingsScreen() {
     setIsDeleteModalOpen(false);
     const result = await requestAccountDeletion();
     setDeletionResult(result);
+    if (result.ok) {
+      router.replace('/(auth)/welcome' as Href);
+    }
   };
 
   const statusText = isAuthenticated
     ? 'Signed In'
-    : 'Prototype Preview • Not Signed In';
+    : 'Dev Preview • Not Signed In';
 
   const activeSignOutMessage = logoutResult?.message ?? null;
   const activeDeletionMessage = deletionResult?.message ?? null;
@@ -104,14 +111,13 @@ export default function AccountSettingsScreen() {
           </Pressable>
 
           <View style={styles.headerBadge}>
-            <Text style={styles.headerBadgeText}>S5 Security Prep</Text>
+            <Text style={styles.headerBadgeText}>Account Security</Text>
           </View>
         </View>
 
         <Text style={styles.headerTitle}>Account Settings</Text>
         <Text style={styles.headerSubtitle}>
-          Authentication status, sign-out controls, and account deletion
-          preparation
+          Authentication status, session controls, and account deletion
         </Text>
       </View>
 
@@ -152,16 +158,18 @@ export default function AccountSettingsScreen() {
 
             <Text style={styles.bodyText}>
               {isAuthenticated
-                ? 'Your student account is connected to an active session.'
-                : 'Supabase Authentication connects in milestone S5. Right now you are exploring in local prototype mode without an active session token.'}
+                ? 'Your student account is connected to an active QuickBite session.'
+                : 'You are currently in unauthenticated preview mode. Sign in to place live orders and manage your account.'}
             </Text>
 
-            <PrimaryAuthButton
-              title="Open Sign In / Welcome"
-              variant="secondary"
-              onPress={() => router.push('/(auth)/welcome' as Href)}
-              accessibilityLabel="Open Sign In and Welcome screen"
-            />
+            {!isAuthenticated ? (
+              <PrimaryAuthButton
+                title="Open Sign In / Welcome"
+                variant="secondary"
+                onPress={() => router.push('/(auth)/welcome' as Href)}
+                accessibilityLabel="Open Sign In and Welcome screen"
+              />
+            ) : null}
           </View>
 
           {/* Sign Out Section */}
@@ -224,7 +232,7 @@ export default function AccountSettingsScreen() {
             ) : null}
           </View>
 
-          {/* Danger Zone — Delete Account (Preparation Only) */}
+          {/* Danger Zone — Delete Account */}
           <View style={styles.dangerCard}>
             <View style={styles.cardHeaderRow}>
               <View style={styles.dangerIconBox}>
@@ -236,17 +244,15 @@ export default function AccountSettingsScreen() {
               </View>
               <View style={styles.cardTitleWrap}>
                 <Text style={styles.dangerEyebrow}>Danger Zone</Text>
-                <Text style={styles.dangerTitle}>
-                  Delete Account (Preparation Only)
-                </Text>
+                <Text style={styles.dangerTitle}>Delete Account</Text>
               </View>
             </View>
 
             <Text style={styles.bodyText}>
-              Once backend accounts are active, deleting your account permanently
-              removes your profile information, notification preferences, and
-              linked college credentials. Only completed order records required
-              for legal or accounting compliance may be retained as applicable.
+              Deleting your account permanently removes your profile
+              information, notification preferences, and linked college
+              credentials. Historical accounting order records remain
+              anonymized as required for compliance.
             </Text>
 
             <View style={styles.warningPill}>
@@ -256,28 +262,28 @@ export default function AccountSettingsScreen() {
                 color={ColorTokens.brand.highlightDeep}
               />
               <Text style={styles.warningPillText}>
-                Permanent action — cannot be undone once active in S5.
+                Permanent action — cannot be undone. Active orders must finish
+                or be cancelled first.
               </Text>
             </View>
 
-            <View style={styles.boundaryNotice}>
-              <Text style={styles.boundaryNoticeTitle}>
-                Prototype Boundary Notice
-              </Text>
-              <Text style={styles.boundaryNoticeText}>
-                Backend integration pending (S5): Account deletion will become
-                available once the secure Supabase account system is connected.
-                No data will be deleted now.
-              </Text>
-            </View>
+            {!isAuthenticated ? (
+              <View style={styles.boundaryNotice}>
+                <Text style={styles.boundaryNoticeTitle}>Sign In Required</Text>
+                <Text style={styles.boundaryNoticeText}>
+                  Account deletion is only available when signed in to your
+                  QuickBite student account.
+                </Text>
+              </View>
+            ) : null}
 
             <Pressable
               onPress={() => setIsDeleteModalOpen(true)}
-              disabled={isLoading}
+              disabled={isLoading || !isAuthenticated}
               style={({ pressed }) => [
                 styles.deleteBtn,
-                isLoading && styles.disabled,
-                pressed && !isLoading && styles.pressed,
+                (isLoading || !isAuthenticated) && styles.disabled,
+                pressed && !isLoading && isAuthenticated && styles.pressed,
               ]}
               accessibilityRole="button"
               accessibilityLabel="Request Account Deletion">
@@ -286,7 +292,7 @@ export default function AccountSettingsScreen() {
                 size={18}
                 color={ColorTokens.text.inverse}
               />
-              <Text style={styles.deleteBtnText}>Request Account Deletion</Text>
+              <Text style={styles.deleteBtnText}>Delete Account</Text>
             </Pressable>
 
             {activeDeletionMessage ? (
@@ -309,7 +315,7 @@ export default function AccountSettingsScreen() {
         </View>
       </ScrollView>
 
-      {/* Confirmation Modal (No password prompt collected) */}
+      {/* Confirmation Modal */}
       <Modal
         visible={isDeleteModalOpen}
         transparent
@@ -325,14 +331,11 @@ export default function AccountSettingsScreen() {
               />
             </View>
 
-            <Text style={styles.modalTitle}>Request Account Deletion?</Text>
+            <Text style={styles.modalTitle}>Delete Your Account?</Text>
             <Text style={styles.modalBody}>
-              In the live S5 release, confirming deletes your profile,
-              preferences, and linked college verification permanently.
-            </Text>
-            <Text style={styles.modalPrototypeNote}>
-              Prototype mode: Supabase is not connected yet, so no local sample
-              profile, cart, or notification data will be deleted.
+              Confirming permanently deletes your profile, preferences, and
+              saved college details. If you have active orders in progress,
+              complete or cancel them first.
             </Text>
 
             <View style={styles.modalActions}>
@@ -348,14 +351,14 @@ export default function AccountSettingsScreen() {
               </Pressable>
 
               <Pressable
-                onPress={handleConfirmAccountDeletion}
+                onPress={() => void handleConfirmAccountDeletion()}
                 style={({ pressed }) => [
                   styles.modalConfirmBtn,
                   pressed && styles.pressed,
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel="Confirm prototype deletion check">
-                <Text style={styles.modalConfirmText}>Confirm Request</Text>
+                accessibilityLabel="Confirm permanent account deletion">
+                <Text style={styles.modalConfirmText}>Delete Permanently</Text>
               </Pressable>
             </View>
           </View>
