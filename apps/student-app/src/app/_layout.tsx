@@ -15,6 +15,7 @@ import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { ColorTokens } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/state/auth-context';
 import { CartProvider } from '@/state/cart-context';
+import { NotificationProvider } from '@/state/notification-context';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -56,6 +57,10 @@ function RootNavigator() {
       <Stack.Screen name="checkout" />
       <Stack.Screen name="order-confirmation" />
       <Stack.Screen name="order-tracking" />
+      <Stack.Screen name="notifications" />
+      <Stack.Screen name="notification-preferences" />
+      <Stack.Screen name="edit-profile" />
+      <Stack.Screen name="account-settings" />
       <Stack.Screen name="help" />
       <Stack.Screen name="legal/terms" />
       <Stack.Screen name="legal/privacy" />
@@ -67,11 +72,13 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <CartProvider>
-        <ThemeProvider value={QuickBiteLightTheme}>
-          <StatusBar style="light" />
-          <AnimatedSplashOverlay />
-          <RootNavigator />
-        </ThemeProvider>
+        <NotificationProvider>
+          <ThemeProvider value={QuickBiteLightTheme}>
+            <StatusBar style="light" />
+            <AnimatedSplashOverlay />
+            <RootNavigator />
+          </ThemeProvider>
+        </NotificationProvider>
       </CartProvider>
     </AuthProvider>
   );

@@ -31,7 +31,17 @@ export type AppIconName =
   | 'arrowForward'
   | 'error'
   | 'shield'
-  | 'verifiedUser';
+  | 'verifiedUser'
+  | 'edit'
+  | 'logout'
+  | 'trash'
+  | 'settings'
+  | 'sliders'
+  | 'doneAll'
+  | 'campaign'
+  | 'tag'
+  | 'notificationsOff'
+  | 'refresh';
 
 type SymbolNameProp = ComponentProps<typeof SymbolView>['name'];
 
@@ -65,6 +75,16 @@ const ICON_MAP: Record<AppIconName, SymbolNameProp> = {
   error: { ios: 'exclamationmark.circle', android: 'error', web: 'error' },
   shield: { ios: 'lock.shield', android: 'shield', web: 'shield' },
   verifiedUser: { ios: 'checkmark.shield', android: 'verified_user', web: 'verified_user' },
+  edit: { ios: 'pencil', android: 'edit', web: 'edit' },
+  logout: { ios: 'rectangle.portrait.and.arrow.right', android: 'logout', web: 'logout' },
+  trash: { ios: 'trash', android: 'delete', web: 'delete' },
+  settings: { ios: 'gearshape', android: 'settings', web: 'settings' },
+  sliders: { ios: 'slider.horizontal.3', android: 'tune', web: 'tune' },
+  doneAll: { ios: 'checklist', android: 'done_all', web: 'done_all' },
+  campaign: { ios: 'megaphone', android: 'campaign', web: 'campaign' },
+  tag: { ios: 'tag', android: 'local_offer', web: 'local_offer' },
+  notificationsOff: { ios: 'bell.slash', android: 'notifications_off', web: 'notifications_off' },
+  refresh: { ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' },
 };
 
 interface AppIconProps {

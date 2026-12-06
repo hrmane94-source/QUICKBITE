@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { type Href, router } from 'expo-router';
 import { memo, useCallback, useMemo, useState } from 'react';
 import {
   Alert,
@@ -29,6 +29,7 @@ import {
   type SampleMenuItem,
 } from '@/data/sample-catalog';
 import { useCart } from '@/state/cart-context';
+import { useNotifications } from '@/state/notification-context';
 
 interface PopularDishCardProps {
   dish: SampleMenuItem;
@@ -131,10 +132,10 @@ export default function HomeScreen() {
     getItemQuantity,
     totalItems,
   } = useCart();
+  const { unreadCount } = useNotifications();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [campusModalVisible, setCampusModalVisible] = useState(false);
-  const [showSampleNotice, setShowSampleNotice] = useState(false);
   const [blockedFeedback, setBlockedFeedback] = useState<string | null>(null);
 
   const popularCardWidth = useMemo(
@@ -273,26 +274,26 @@ export default function HomeScreen() {
             </Pressable>
 
             <Pressable
-              onPress={() => setShowSampleNotice((prev) => !prev)}
+              onPress={() => router.push('/notifications' as Href)}
               style={({ pressed }) => [styles.bellButton, pressed && styles.pressed]}
               accessibilityRole="button"
-              accessibilityLabel="Notifications">
+              accessibilityLabel={
+                unreadCount > 0
+                  ? `Notifications, ${unreadCount} unread`
+                  : 'Notifications'
+              }>
               <AppIcon name="bell" size={21} color="#FAF9F4" />
+              {unreadCount > 0 && (
+                <View style={styles.headerNotificationBadge}>
+                  <Text style={styles.headerNotificationBadgeText}>
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </Text>
+                </View>
+              )}
             </Pressable>
           </View>
         </View>
       </View>
-
-      {showSampleNotice && (
-        <View style={styles.noticeBanner}>
-          <Text style={styles.noticeText}>
-            Sample preview: live order alerts will appear here once backend sync is connected.
-          </Text>
-          <Pressable onPress={() => setShowSampleNotice(false)} hitSlop={8}>
-            <AppIcon name="close" size={16} color={ColorTokens.brand.primary} />
-          </Pressable>
-        </View>
-      )}
 
       <ScrollView
         style={styles.scroll}
@@ -764,23 +765,24 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
   },
-  noticeBanner: {
-    marginHorizontal: 16,
-    marginTop: 10,
-    backgroundColor: ColorTokens.brand.accentSoft,
-    borderRadius: Radii.md,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    flexDirection: 'row',
+  headerNotificationBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: ColorTokens.brand.highlight,
+    borderWidth: 1.5,
+    borderColor: ColorTokens.brand.primary,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
   },
-  noticeText: {
-    flex: 1,
-    color: ColorTokens.brand.primary,
-    fontSize: 12.5,
-    fontWeight: '600',
+  headerNotificationBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
   },
   scroll: {
     flex: 1,

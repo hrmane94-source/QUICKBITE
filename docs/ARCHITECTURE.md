@@ -497,3 +497,17 @@ QuickBite utilizes **Supabase Realtime** backed by PostgreSQL Change Data Captur
   * Scanning verifies the hash server-side to prevent counterfeiting or duplicated chits.
 * **Environment Isolation:**
   * Strict separation of credentials via environment variables (`.env.example` template provided; actual secrets never checked into Git).
+
+---
+
+## 8. Student Profile, Notifications & Push Preparation Architecture (S4)
+
+* **Shared Notification Contract (`packages/shared/src/schemas/notification.ts`):**
+  * `NOTIFICATION_TYPES` (`ORDER_PLACED`, `ORDER_ACCEPTED`, `ORDER_PREPARING`, `ORDER_READY`, `ORDER_COMPLETED`, `ORDER_CANCELLED`, `ORDER_REJECTED`, `GENERAL`, `PROMOTIONAL`), `studentNotificationSchema` (`id`, `title`, `message`, `type`, `createdAt`, `isRead`, optional `relatedOrderId`, optional `actionRoute`, optional `isSample`), and `notificationPreferencesSchema` (`DEFAULT_NOTIFICATION_PREFERENCES` with order toggles defaulting `true`, `generalAnnouncements: true`, and `promotionalOffers: false`).
+* **Decoupled Notification Service & Context (`apps/student-app/src/services/notification-service.ts`, `src/state/notification-context.tsx`):**
+  * `StudentNotificationService` defines `listNotifications`, `markAsRead`, `markAllAsRead`, `getPreferences`, and `updatePreferences`. S4 binds `prototypeNotificationService` with schema-validated local sample alerts bucketed by `Today`, `Yesterday`, and `Earlier`.
+  * `NotificationProvider` (`useNotifications`) is isolated from `AuthProvider` and `CartProvider` and synchronizes unread badges across the Home header bell, Profile dashboard row, and `notifications.tsx`.
+* **Push Notification Preparation (`apps/student-app/src/services/push-notification-prep.ts`):**
+  * `PushNotificationAdapter` and `PUSH_NOTIFICATION_INTEGRATION_PLAN` define the 8-step S5 integration path (`expo-notifications` config/channels, post-auth OS permission flow, `expo-device` physical-device token retrieval, account binding, Supabase `notifications` table + RLS, server triggers, deep-link routing, and server preference enforcement). In S4, `unconfiguredPushAdapter` keeps `sdkPackageInstalled: false`, `permissionStatus: 'not-requested'`, and `expoPushToken: null`.
+* **Profile & Account Management (`src/state/auth-context.tsx`, `src/services/auth-service.ts`, `(tabs)/profile.tsx`, `edit-profile.tsx`, `account-settings.tsx`):**
+  * Unauthenticated preview mode displays clearly labeled temporary `PrototypeProfileDraft` details editable only in session memory (`updatePrototypeProfile`), while `signOut()` and `requestAccountDeletion()` route through `StudentAuthService` and return honest `BACKEND_NOT_CONNECTED` responses pending S5 Supabase Auth.

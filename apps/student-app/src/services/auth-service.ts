@@ -53,6 +53,7 @@ export interface StudentAuthService {
   requestPasswordRecovery(email: string): Promise<AuthServiceResult<void>>;
   completePasswordReset(payload: PasswordResetPayload): Promise<AuthServiceResult<void>>;
   signOut(): Promise<AuthServiceResult<void>>;
+  requestAccountDeletion(): Promise<AuthServiceResult<void>>;
 }
 
 function delay(ms: number): Promise<void> {
@@ -113,6 +114,22 @@ export const prototypeAuthService: StudentAuthService = {
   },
 
   async signOut() {
-    return { ok: true, data: undefined };
+    await delay(220);
+    return {
+      ok: false,
+      code: 'BACKEND_NOT_CONNECTED',
+      message:
+        'Sign-out unavailable in prototype: Supabase Auth is not connected yet (S5). No active session exists, and developer preview remains available.',
+    };
+  },
+
+  async requestAccountDeletion() {
+    await delay(260);
+    return {
+      ok: false,
+      code: 'BACKEND_NOT_CONNECTED',
+      message:
+        'Account deletion will become available once the secure Supabase account system is connected (S5). No account data was deleted.',
+    };
   },
 };

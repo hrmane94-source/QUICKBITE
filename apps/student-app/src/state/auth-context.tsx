@@ -16,21 +16,116 @@ import {
   type StudentAuthService,
 } from '@/services/auth-service';
 
+export type AvatarColorId = 'mint' | 'ivory' | 'teal' | 'coral';
+
+export interface AvatarAccentPreset {
+  readonly id: AvatarColorId;
+  readonly label: string;
+  readonly backgroundColor: string;
+  readonly textColor: string;
+  readonly ringColor: string;
+}
+
+export const AVATAR_ACCENT_PRESETS: readonly AvatarAccentPreset[] = [
+  {
+    id: 'mint',
+    label: 'Fresh Mint',
+    backgroundColor: '#B9F5D0',
+    textColor: '#073B3A',
+    ringColor: '#DDF7E7',
+  },
+  {
+    id: 'ivory',
+    label: 'Soft Ivory',
+    backgroundColor: '#FAF9F4',
+    textColor: '#073B3A',
+    ringColor: '#B9F5D0',
+  },
+  {
+    id: 'teal',
+    label: 'Teal Ring',
+    backgroundColor: '#0D5250',
+    textColor: '#B9F5D0',
+    ringColor: '#B9F5D0',
+  },
+  {
+    id: 'coral',
+    label: 'Coral Tint',
+    backgroundColor: '#FFE4DF',
+    textColor: '#C92A2A',
+    ringColor: '#FF735C',
+  },
+];
+
+export function getAvatarAccentPreset(id: AvatarColorId): AvatarAccentPreset {
+  return (
+    AVATAR_ACCENT_PRESETS.find((preset) => preset.id === id) ??
+    AVATAR_ACCENT_PRESETS[0]
+  );
+}
+
+/**
+ * Derives 2-letter initials from a student display name, ignoring parenthetical
+ * sample annotations such as "(Sample)".
+ */
+export function getStudentInitials(displayName: string): string {
+  const cleaned = displayName.replace(/\([^)]*\)/g, ' ').trim();
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  }
+  if (words.length === 1) {
+    const word = words[0];
+    return word.slice(0, 2).toUpperCase();
+  }
+  return 'QB';
+}
+
+export interface PrototypeProfileDraft {
+  readonly displayName: string;
+  readonly email: string;
+  readonly avatarColorId: AvatarColorId;
+  readonly updatedAtLabel?: string;
+  readonly isSamplePreview: true;
+}
+
+export interface UpdatePrototypeProfileInput {
+  displayName: string;
+  collegeId?: string | null;
+  avatarColorId?: AvatarColorId;
+}
+
+export interface AuthActionResult {
+  readonly ok: boolean;
+  readonly message: string;
+}
+
+const DEFAULT_PROTOTYPE_PROFILE: PrototypeProfileDraft = {
+  displayName: 'Aarav Sharma (Sample)',
+  email: 'sample.student@campus.edu',
+  avatarColorId: 'mint',
+  isSamplePreview: true,
+};
+
 interface AuthContextValue {
   status: AuthStatus;
   user: Student | null;
   selectedCollegeId: string | null;
+  prototypeProfile: PrototypeProfileDraft;
   isLoading: boolean;
   authError: string | null;
   authNotice: string | null;
   isAuthenticated: boolean;
   setSelectedCollegeId: (collegeId: string | null) => void;
+  updatePrototypeProfile: (input: UpdatePrototypeProfileInput) => void;
+  resetPrototypeProfile: () => void;
   clearFeedback: () => void;
   signIn: (payload: SignInPayload) => Promise<boolean>;
   register: (payload: RegisterPayload) => Promise<boolean>;
   requestPasswordRecovery: (email: string) => Promise<boolean>;
   completePasswordReset: (payload: PasswordResetPayload) => Promise<boolean>;
-  signOut: () => Promise<void>;
+  signOut: () => Promise<AuthActionResult>;
+  requestAccountDeletion: () => Promise<AuthActionResult>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -47,12 +142,41 @@ export function AuthProvider({
   const [selectedCollegeId, setSelectedCollegeIdState] = useState<string | null>(
     null
   );
+  const [prototypeProfile, setPrototypeProfile] =
+    useState<PrototypeProfileDraft>(DEFAULT_PROTOTYPE_PROFILE);
   const [isLoading, setIsLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   const setSelectedCollegeId = useCallback((collegeId: string | null) => {
     setSelectedCollegeIdState(collegeId);
+  }, []);
+
+  const updatePrototypeProfile = useCallback(
+    (input: UpdatePrototypeProfileInput) => {
+      const trimmedName = input.displayName.trim();
+      const updatedAtLabel = new Date().toLocaleTimeString([], {
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+
+      setPrototypeProfile((prev) => ({
+        ...prev,
+        displayName: trimmedName || prev.displayName,
+        avatarColorId: input.avatarColorId ?? prev.avatarColorId,
+        updatedAtLabel,
+        isSamplePreview: true,
+      }));
+
+      if (input.collegeId !== undefined) {
+        setSelectedCollegeIdState(input.collegeId);
+      }
+    },
+    []
+  );
+
+  const resetPrototypeProfile = useCallback(() => {
+    setPrototypeProfile(DEFAULT_PROTOTYPE_PROFILE);
   }, []);
 
   const clearFeedback = useCallback(() => {
@@ -142,50 +266,86 @@ export function AuthProvider({
     [service]
   );
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (): Promise<AuthActionResult> => {
     setIsLoading(true);
+    setAuthError(null);
+    setAuthNotice(null);
     try {
-      await service.signOut();
-      setUser(null);
-      setStatus('unauthenticated');
-      setAuthError(null);
-      setAuthNotice(null);
+      const result = await service.signOut();
+      if (result.ok) {
+        setUser(null);
+        setStatus('unauthenticated');
+        const message = 'Signed out.';
+        setAuthNotice(message);
+        return { ok: true, message };
+      }
+      setAuthNotice(result.message);
+      return { ok: false, message: result.message };
     } finally {
       setIsLoading(false);
     }
   }, [service]);
+
+  const requestAccountDeletion =
+    useCallback(async (): Promise<AuthActionResult> => {
+      setIsLoading(true);
+      setAuthError(null);
+      setAuthNotice(null);
+      try {
+        const result = await service.requestAccountDeletion();
+        if (result.ok) {
+          setUser(null);
+          setStatus('unauthenticated');
+          const message = 'Account deleted.';
+          setAuthNotice(message);
+          return { ok: true, message };
+        }
+        setAuthNotice(result.message);
+        return { ok: false, message: result.message };
+      } finally {
+        setIsLoading(false);
+      }
+    }, [service]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
       user,
       selectedCollegeId,
+      prototypeProfile,
       isLoading,
       authError,
       authNotice,
       isAuthenticated: status === 'authenticated' && user !== null,
       setSelectedCollegeId,
+      updatePrototypeProfile,
+      resetPrototypeProfile,
       clearFeedback,
       signIn,
       register,
       requestPasswordRecovery,
       completePasswordReset,
       signOut,
+      requestAccountDeletion,
     }),
     [
       status,
       user,
       selectedCollegeId,
+      prototypeProfile,
       isLoading,
       authError,
       authNotice,
       setSelectedCollegeId,
+      updatePrototypeProfile,
+      resetPrototypeProfile,
       clearFeedback,
       signIn,
       register,
       requestPasswordRecovery,
       completePasswordReset,
       signOut,
+      requestAccountDeletion,
     ]
   );
 
