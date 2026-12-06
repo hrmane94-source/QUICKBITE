@@ -15,7 +15,7 @@ interface AuthHeaderProps {
 export function AuthHeader({
   title,
   subtitle,
-  badgeText = 'Auth prototype',
+  badgeText = 'Student Account',
   onBackPress,
 }: AuthHeaderProps) {
   const insets = useSafeAreaInsets();

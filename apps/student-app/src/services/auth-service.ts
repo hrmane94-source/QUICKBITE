@@ -188,6 +188,41 @@ function mapAuthErrorMessage(
     };
   }
   if (
+    lower.includes('rate limit') ||
+    lower.includes('over_email_send_rate_limit') ||
+    lower.includes('too many') ||
+    err?.status === 429
+  ) {
+    return {
+      code: 'AUTH_ERROR',
+      message:
+        'Too many verification requests right now. Please wait a few minutes or check your inbox before trying again.',
+    };
+  }
+  if (
+    lower.includes('invalid email') ||
+    (lower.includes('email') && lower.includes('is invalid')) ||
+    lower.includes('unable to validate email address')
+  ) {
+    return {
+      code: 'AUTH_ERROR',
+      message:
+        'Please enter a valid email address (reserved domains like @example.com cannot be used).',
+    };
+  }
+  if (
+    lower.includes('password') &&
+    (lower.includes('least') ||
+      lower.includes('weak') ||
+      lower.includes('short'))
+  ) {
+    return {
+      code: 'AUTH_ERROR',
+      message:
+        'Please use a stronger password (at least 8 characters with letters and numbers).',
+    };
+  }
+  if (
     lower.includes('expired') ||
     lower.includes('otp') ||
     lower.includes('token') ||
@@ -745,5 +780,3 @@ export const supabaseAuthService: StudentAuthService = {
     };
   },
 };
-
-export const prototypeAuthService = supabaseAuthService;

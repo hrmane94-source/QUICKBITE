@@ -1,5 +1,5 @@
 import { type Href, router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -47,16 +47,27 @@ export default function RegisterScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const scrollViewRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const selectedCampus = selectedCollegeId
     ? campuses.find((c) => c.id === selectedCollegeId) ?? null
     : null;
 
   useEffect(() => {
+    clearFeedback();
+  }, [clearFeedback]);
+
+  useEffect(() => {
     if (selectedCollegeId && fieldErrors.collegeId) {
       setFieldErrors((prev) => ({ ...prev, collegeId: '' }));
     }
   }, [selectedCollegeId, fieldErrors.collegeId]);
+
+  useEffect(() => {
+    if (authNotice || authError) {
+      scrollViewRef.current?.scrollToEnd({ animated: true });
+    }
+  }, [authNotice, authError]);
 
   const handleBack = () => {
     clearFeedback();
@@ -125,6 +136,7 @@ export default function RegisterScreen() {
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView
+          ref={scrollViewRef}
           contentContainerStyle={[
             styles.scrollContent,
             { paddingBottom: Math.max(insets.bottom + 24, 32) },
@@ -132,53 +144,6 @@ export default function RegisterScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           <View style={styles.formContainer}>
-            {authNotice ? (
-              <View style={styles.noticeCard}>
-                <View style={styles.noticeIcon}>
-                  <AppIcon
-                    name="mail"
-                    size={18}
-                    color={ColorTokens.brand.primary}
-                  />
-                </View>
-                <View style={styles.noticeTextWrap}>
-                  <Text style={styles.noticeTitle}>
-                    {authErrorCode === 'EMAIL_CONFIRMATION_REQUIRED'
-                      ? 'Verify Your Email to Continue'
-                      : 'Account Notice'}
-                  </Text>
-                  <Text style={styles.noticeDesc}>{authNotice}</Text>
-                  {authErrorCode === 'EMAIL_CONFIRMATION_REQUIRED' ? (
-                    <View style={styles.noticeActionsRow}>
-                      <Pressable
-                        onPress={handleResendVerification}
-                        disabled={isLoading}
-                        style={({ pressed }) => [
-                          styles.noticeActionBtn,
-                          pressed && styles.pressed,
-                        ]}>
-                        <Text style={styles.noticeActionBtnText}>
-                          Resend Email
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={() => router.replace('/(auth)/login')}
-                        style={({ pressed }) => [
-                          styles.noticeSignInBtn,
-                          pressed && styles.pressed,
-                        ]}>
-                        <Text style={styles.noticeSignInBtnText}>
-                          Go to Sign In
-                        </Text>
-                      </Pressable>
-                    </View>
-                  ) : null}
-                </View>
-              </View>
-            ) : null}
-
-            <FormErrorMessage message={authError} variant="banner" />
-
             <View style={styles.fieldsCard}>
               <AuthInput
                 label="Full Name"
@@ -367,6 +332,53 @@ export default function RegisterScreen() {
                 <FormErrorMessage message={fieldErrors.acceptedTerms} />
               </View>
             </View>
+
+            {authNotice ? (
+              <View style={styles.noticeCard}>
+                <View style={styles.noticeIcon}>
+                  <AppIcon
+                    name="mail"
+                    size={18}
+                    color={ColorTokens.brand.primary}
+                  />
+                </View>
+                <View style={styles.noticeTextWrap}>
+                  <Text style={styles.noticeTitle}>
+                    {authErrorCode === 'EMAIL_CONFIRMATION_REQUIRED'
+                      ? 'Verify Your Email to Continue'
+                      : 'Account Notice'}
+                  </Text>
+                  <Text style={styles.noticeDesc}>{authNotice}</Text>
+                  {authErrorCode === 'EMAIL_CONFIRMATION_REQUIRED' ? (
+                    <View style={styles.noticeActionsRow}>
+                      <Pressable
+                        onPress={handleResendVerification}
+                        disabled={isLoading}
+                        style={({ pressed }) => [
+                          styles.noticeActionBtn,
+                          pressed && styles.pressed,
+                        ]}>
+                        <Text style={styles.noticeActionBtnText}>
+                          Resend Email
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => router.replace('/(auth)/login')}
+                        style={({ pressed }) => [
+                          styles.noticeSignInBtn,
+                          pressed && styles.pressed,
+                        ]}>
+                        <Text style={styles.noticeSignInBtnText}>
+                          Go to Sign In
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+            ) : null}
+
+            <FormErrorMessage message={authError} variant="banner" />
 
             <PrimaryAuthButton
               title="Create Account"
