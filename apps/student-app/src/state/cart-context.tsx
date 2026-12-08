@@ -6,9 +6,11 @@ import {
   type Database,
   PAYMENT_STATUS_META,
   type PaymentMethod,
+  type PaymentMethodServer,
   type PrototypeOrderStatus,
   rejectOrderStatus,
   type ServerPaymentStatus,
+  type VerifyRazorpayPaymentInput,
 } from '@quickbite/shared';
 import React, {
   createContext,
@@ -20,7 +22,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Alert, Platform } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 
 import {
   type FoodVisualVariant,
@@ -39,6 +41,15 @@ import {
   type MenuItemRow,
   normalizeVisualVariant,
 } from '@/services/catalog-service';
+import {
+  type CreateRazorpayOrderResult,
+  type EdgeServiceError,
+  type GetPaymentStatusResult,
+  invokeCreateRazorpayOrder,
+  invokeGetPaymentStatus,
+  invokeVerifyRazorpayPayment,
+  type VerifyRazorpayPaymentResult,
+} from '@/services/razorpay-service';
 import { useAuth } from '@/state/auth-context';
 import { cartPersistence } from '@/storage/cart-persistence';
 
@@ -69,7 +80,7 @@ export interface CartLineItem {
   lineTotalPaise: number;
 }
 
-export type SamplePaymentMethod = 'PAY_AT_COUNTER' | 'UPI_PROTOTYPE';
+export type SamplePaymentMethod = PaymentMethodServer;
 
 export interface PlacedOrderItemSnapshot {
   readonly menuItemId: string;
@@ -99,6 +110,10 @@ export interface PlacedOrder {
   readonly sharedPaymentType: PaymentMethod;
   readonly paymentStatus: ServerPaymentStatus;
   readonly paymentLabel: string;
+  readonly activeRazorpayOrderId?: string;
+  readonly activeRazorpayPaymentId?: string;
+  readonly paidAtIso?: string;
+  readonly refundedAtIso?: string;
   readonly status: CanonicalOrderStatus;
   readonly createdAtIso: string;
   readonly createdAtLabel: string;
@@ -202,14 +217,26 @@ function formatOrderTime(isoOrDate: string | Date): string {
 }
 
 function normalizeServerPaymentStatus(raw: string): ServerPaymentStatus {
-  if (raw === 'COLLECTED_AT_COUNTER' || raw === 'CANCELLED') {
-    return raw;
+  switch (raw) {
+    case 'AUTHORIZED':
+    case 'CAPTURED':
+    case 'FAILED':
+    case 'REFUNDED':
+    case 'COLLECTED_AT_COUNTER':
+    case 'CANCELLED':
+      return raw;
+    default:
+      return 'PENDING';
   }
-  return 'PENDING';
+}
+
+function normalizeServerPaymentMethod(raw: string): SamplePaymentMethod {
+  return raw === 'RAZORPAY' ? 'RAZORPAY' : 'PAY_AT_COUNTER';
 }
 
 function normalizeOrderStatus(raw: string): CanonicalOrderStatus {
   switch (raw) {
+    case 'PAYMENT_PENDING':
     case 'ACCEPTED':
     case 'PREPARING':
     case 'READY_FOR_PICKUP':
@@ -234,6 +261,7 @@ function mapDbOrderRowToPlacedOrder(
 ): PlacedOrder {
   const canteen = canteensById.get(row.canteen_id);
   const campus = campusesById.get(row.college_id);
+  const paymentMethod = normalizeServerPaymentMethod(row.payment_method);
   const paymentStatus = normalizeServerPaymentStatus(row.payment_status);
 
   const items: PlacedOrderItemSnapshot[] = (row.order_items ?? []).map(
@@ -276,10 +304,14 @@ function mapDbOrderRowToPlacedOrder(
     subtotalPaise: Math.trunc(row.subtotal_paise),
     chargesPaise: Math.trunc(row.charges_paise),
     totalPaise: Math.trunc(row.total_paise),
-    paymentMethod: 'PAY_AT_COUNTER',
-    sharedPaymentType: 'cash',
+    paymentMethod,
+    sharedPaymentType: paymentMethod === 'RAZORPAY' ? 'upi' : 'cash',
     paymentStatus,
     paymentLabel: PAYMENT_STATUS_META[paymentStatus].label,
+    activeRazorpayOrderId: row.active_razorpay_order_id ?? undefined,
+    activeRazorpayPaymentId: row.active_razorpay_payment_id ?? undefined,
+    paidAtIso: row.paid_at ?? undefined,
+    refundedAtIso: row.refunded_at ?? undefined,
     status: normalizeOrderStatus(row.status),
     createdAtIso: row.created_at,
     createdAtLabel: formatOrderTime(row.created_at),
@@ -519,8 +551,11 @@ function cartReducer(state: CartState, action: CartAction): CartState {
         ...state,
         orders: state.orders.map((order) => {
           if (order.id !== action.orderId) return order;
+          const isCapturedPromotion =
+            order.status === 'PAYMENT_PENDING' && action.nextStatus === 'PLACED';
           if (
             order.status !== action.nextStatus &&
+            !isCapturedPromotion &&
             !canTransitionOrderStatus(order.status, action.nextStatus)
           ) {
             return order;
@@ -596,6 +631,17 @@ interface CartContextValue {
     paymentMethod: SamplePaymentMethod,
     idempotencyKey?: string
   ) => Promise<PlaceOrderResult>;
+  startRazorpayCheckout: (params: {
+    idempotencyKey?: string;
+    retryOrderId?: string;
+    forceNewAttempt?: boolean;
+  }) => Promise<CreateRazorpayOrderResult | EdgeServiceError>;
+  verifyRazorpayPayment: (
+    input: VerifyRazorpayPaymentInput
+  ) => Promise<VerifyRazorpayPaymentResult | EdgeServiceError>;
+  syncPaymentStatus: (
+    orderId: string
+  ) => Promise<GetPaymentStatusResult | EdgeServiceError>;
   getOrderById: (orderId: string) => PlacedOrder | undefined;
   advanceOrder: (
     orderId: string,
@@ -921,6 +967,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           });
         }
       )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'payment_attempts',
+          filter: `student_id=eq.${currentUserId}`,
+        },
+        () => {
+          void refreshOrders();
+        }
+      )
       .subscribe();
 
     return () => {
@@ -1196,6 +1254,133 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   }, [cartCanteen, cartItems.length, menuItemsById, state.quantities]);
 
+  const startRazorpayCheckout = useCallback(
+    async ({
+      idempotencyKey,
+      retryOrderId,
+      forceNewAttempt,
+    }: {
+      idempotencyKey?: string;
+      retryOrderId?: string;
+      forceNewAttempt?: boolean;
+    }): Promise<CreateRazorpayOrderResult | EdgeServiceError> => {
+      if (!isAuthenticated || !user) {
+        return {
+          ok: false,
+          code: 'UNAUTHORIZED',
+          message: 'Please sign in with your student account before checking out.',
+        };
+      }
+
+      if (!retryOrderId) {
+        const validation = validateCartForCheckout();
+        if (!validation.ok) {
+          return {
+            ok: false,
+            code: 'CART_INVALID',
+            message: validation.reason,
+          };
+        }
+        if (!cartCanteen) {
+          return {
+            ok: false,
+            code: 'CANTEEN_UNAVAILABLE',
+            message: 'Selected canteen is unavailable.',
+          };
+        }
+        const rpcItems = cartItems.map((entry) => ({
+          menuItemId: entry.item.id,
+          quantity: entry.quantity,
+        }));
+        const res = await invokeCreateRazorpayOrder({
+          canteenId: cartCanteen.id,
+          items: rpcItems,
+          idempotencyKey: idempotencyKey ?? generateIdempotencyKey(),
+          forceNewAttempt,
+        });
+        if (res.ok) {
+          void refreshOrders();
+        }
+        return res;
+      }
+
+      const res = await invokeCreateRazorpayOrder({
+        retryOrderId,
+        forceNewAttempt,
+      });
+      if (res.ok) {
+        void refreshOrders();
+      }
+      return res;
+    },
+    [cartCanteen, cartItems, isAuthenticated, refreshOrders, user, validateCartForCheckout]
+  );
+
+  const verifyRazorpayPayment = useCallback(
+    async (
+      input: VerifyRazorpayPaymentInput
+    ): Promise<VerifyRazorpayPaymentResult | EdgeServiceError> => {
+      const res = await invokeVerifyRazorpayPayment(input);
+      if (res.ok) {
+        if (res.captured) {
+          dispatch({ type: 'CLEAR_CART' });
+          cartPersistence.clear();
+        }
+        await refreshOrders();
+      }
+      return res;
+    },
+    [refreshOrders]
+  );
+
+  const syncPaymentStatus = useCallback(
+    async (
+      orderId: string
+    ): Promise<GetPaymentStatusResult | EdgeServiceError> => {
+      const res = await invokeGetPaymentStatus(orderId);
+      if (res.ok) {
+        const statusStr = String(res.order.status ?? '');
+        const payStr = String(res.order.payment_status ?? '');
+        if (payStr === 'CAPTURED' || statusStr === 'PLACED') {
+          dispatch({ type: 'CLEAR_CART' });
+          cartPersistence.clear();
+        }
+        await refreshOrders();
+      }
+      return res;
+    },
+    [refreshOrders]
+  );
+
+  // Automatic foreground/reopen recovery for any PAYMENT_PENDING Razorpay orders
+  const ordersRef = useRef(state.orders);
+  useEffect(() => {
+    ordersRef.current = state.orders;
+  }, [state.orders]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !isSupabaseConfigured) return;
+
+    const reconcilePending = () => {
+      const pendingOnline = ordersRef.current.filter(
+        (o) => o.isLiveOrder && o.paymentMethod === 'RAZORPAY' && o.status === 'PAYMENT_PENDING'
+      );
+      for (const order of pendingOnline) {
+        void syncPaymentStatus(order.id);
+      }
+    };
+
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        reconcilePending();
+      }
+    });
+
+    return () => {
+      sub.remove();
+    };
+  }, [isAuthenticated, syncPaymentStatus]);
+
   const placeOrder = useCallback(
     async (
       paymentMethod: SamplePaymentMethod,
@@ -1204,137 +1389,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       if (paymentMethod !== 'PAY_AT_COUNTER') {
         return {
           ok: false,
-          reason:
-            'Online UPI is coming soon. Please select Pay at Counter for this campus pilot.',
+          reason: 'Online orders must complete verified Razorpay checkout.',
         };
-      }
-
-      const validation = validateCartForCheckout();
-      if (!validation.ok) {
-        return { ok: false, reason: validation.reason };
-      }
-
-      if (!cartCanteen) {
-        return { ok: false, reason: 'Selected canteen is unavailable.' };
-      }
-
-      if (isAuthenticated && user && isSupabaseConfigured && supabase) {
-        const rpcItems = cartItems.map((entry) => ({
-          menuItemId: entry.item.id,
-          quantity: entry.quantity,
-        }));
-
-        const { data, error } = await supabase.rpc('place_order', {
-          p_canteen_id: cartCanteen.id,
-          p_items: rpcItems,
-          p_payment_method: 'PAY_AT_COUNTER',
-          p_idempotency_key: idempotencyKey ?? generateIdempotencyKey(),
-        });
-
-        if (error) {
-          return {
-            ok: false,
-            reason:
-              error.message ||
-              'Unable to place your order right now. Please try again.',
-          };
-        }
-
-        const payload = data as unknown as PlaceOrderRpcResponse | null;
-        if (!payload?.order?.id) {
-          return {
-            ok: false,
-            reason: 'Unexpected response from order server. Please refresh Orders.',
-          };
-        }
-
-        const mappedOrder = mapDbOrderRowToPlacedOrder(
-          {
-            ...payload.order,
-            order_items: payload.items ?? [],
-          },
-          canteensById,
-          campusesById,
-          {
-            canteenName: payload.canteen_name,
-            canteenLocation: payload.canteen_location,
-            campusLabel: payload.campus_label,
-          }
-        );
-
-        dispatch({ type: 'PLACE_ORDER', order: mappedOrder });
-        cartPersistence.clear();
-        return { ok: true, order: mappedOrder };
-      }
-
-      if (__DEV__ && !isSupabaseConfigured && !isAuthenticated) {
-        const now = new Date();
-        const timeLabel = formatOrderTime(now);
-        const itemSnapshots: PlacedOrderItemSnapshot[] = cartItems.map(
-          (entry) => ({
-            menuItemId: entry.item.id,
-            name: entry.item.name,
-            unitPricePaise: entry.item.pricePaise,
-            quantity: entry.quantity,
-            lineTotalPaise: entry.lineTotalPaise,
-            isVeg: entry.item.isVeg,
-            visualVariant: entry.item.visualVariant,
-          })
-        );
-
-        const orderRef = generateDevOrderId(state.orderSequence, now);
-        const newOrder: PlacedOrder = {
-          id: orderRef,
-          orderNumber: orderRef,
-          pickupToken: generateDevPickupToken(
-            cartCanteen.name,
-            state.orderSequence
-          ),
-          canteenId: cartCanteen.id,
-          canteenName: cartCanteen.name,
-          canteenLocation: cartCanteen.locationLabel,
-          campusLabel: cartCanteen.campusLabel,
-          estimatedPickupMinutes: cartCanteen.estimatedPickupMinutes,
-          items: itemSnapshots,
-          totalItems,
-          subtotalPaise,
-          chargesPaise,
-          totalPaise,
-          paymentMethod: 'PAY_AT_COUNTER',
-          sharedPaymentType: 'cash',
-          paymentStatus: 'PENDING',
-          paymentLabel: PAYMENT_STATUS_META.PENDING.label,
-          status: 'PLACED',
-          createdAtIso: now.toISOString(),
-          createdAtLabel: timeLabel,
-          statusUpdatedAtLabel: timeLabel,
-          isLiveOrder: false,
-        };
-
-        dispatch({ type: 'PLACE_ORDER', order: newOrder });
-        cartPersistence.clear();
-        return { ok: true, order: newOrder };
       }
 
       return {
         ok: false,
-        reason: 'Please sign in with your student account to place an order.',
+        reason:
+          'Pay at Counter is disabled for the pilot. Please pay online with Razorpay.',
       };
     },
-    [
-      campusesById,
-      canteensById,
-      cartCanteen,
-      cartItems,
-      chargesPaise,
-      isAuthenticated,
-      state.orderSequence,
-      subtotalPaise,
-      totalItems,
-      totalPaise,
-      user,
-      validateCartForCheckout,
-    ]
+    []
   );
 
   const getOrderById = useCallback(
@@ -1426,7 +1491,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           type: 'UPDATE_ORDER_STATUS',
           orderId,
           nextStatus: 'CANCELLED',
-          paymentStatus: 'CANCELLED',
+          paymentStatus: normalizeServerPaymentStatus(
+            updatedRow?.payment_status ?? targetOrder.paymentStatus
+          ),
           updatedAtLabel: formatOrderTime(
             updatedRow?.updated_at ?? new Date()
           ),
@@ -1529,6 +1596,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       clearCart,
       validateCartForCheckout,
       placeOrder,
+      startRazorpayCheckout,
+      verifyRazorpayPayment,
+      syncPaymentStatus,
       getOrderById,
       advanceOrder,
       advanceOrderSimulation: advanceOrder,
@@ -1568,6 +1638,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       clearCart,
       validateCartForCheckout,
       placeOrder,
+      startRazorpayCheckout,
+      verifyRazorpayPayment,
+      syncPaymentStatus,
       getOrderById,
       advanceOrder,
       cancelOrder,

@@ -36,7 +36,7 @@ export default function WelcomeScreen() {
               <AppIcon
                 name="school"
                 size={15}
-                color={ColorTokens.brand.accent}
+                color={ColorTokens.text.inverse}
               />
               <Text style={styles.campusBadgeText}>
                 Maharashtra Campus Canteens
@@ -203,7 +203,7 @@ const styles = StyleSheet.create({
     width: 190,
     height: 190,
     borderRadius: 95,
-    backgroundColor: 'rgba(185, 245, 208, 0.08)',
+    backgroundColor: 'rgba(255, 232, 230, 0.12)',
   },
   heroDecorBottom: {
     position: 'absolute',
@@ -212,7 +212,7 @@ const styles = StyleSheet.create({
     width: 150,
     height: 150,
     borderRadius: 75,
-    backgroundColor: 'rgba(255, 115, 92, 0.1)',
+    backgroundColor: 'rgba(166, 30, 30, 0.28)',
   },
   heroInner: {
     width: '100%',
@@ -225,15 +225,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(185, 245, 208, 0.14)',
+    backgroundColor: 'rgba(166, 30, 30, 0.68)',
     borderWidth: 1,
-    borderColor: 'rgba(185, 245, 208, 0.28)',
+    borderColor: 'rgba(255, 232, 230, 0.35)',
     borderRadius: Radii.pill,
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
   campusBadgeText: {
-    color: ColorTokens.brand.accent,
+    color: ColorTokens.text.inverse,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -262,7 +262,7 @@ const styles = StyleSheet.create({
     width: 56,
     height: 4,
     borderRadius: Radii.pill,
-    backgroundColor: ColorTokens.brand.highlight,
+    backgroundColor: ColorTokens.brand.accent,
   },
   tagline: {
     color: ColorTokens.text.inverse,
@@ -280,13 +280,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(5, 42, 41, 0.65)',
+    backgroundColor: 'rgba(166, 30, 30, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 232, 230, 0.26)',
     borderRadius: Radii.pill,
     paddingHorizontal: 11,
     paddingVertical: 6,
   },
   heroPillText: {
-    color: ColorTokens.brand.accentSoft,
+    color: ColorTokens.text.inverse,
     fontSize: 12,
     fontWeight: '600',
   },

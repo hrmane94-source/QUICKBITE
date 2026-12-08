@@ -34,7 +34,7 @@ interface DashboardRowProps {
   onPress: () => void;
   accessibilityLabel: string;
   badgeText?: string;
-  badgeVariant?: 'coral' | 'mint';
+  badgeVariant?: 'flame' | 'blush';
   showDivider?: boolean;
 }
 
@@ -45,7 +45,7 @@ function DashboardRow({
   onPress,
   accessibilityLabel,
   badgeText,
-  badgeVariant = 'mint',
+  badgeVariant = 'blush',
   showDivider = false,
 }: DashboardRowProps) {
   return (
@@ -73,16 +73,16 @@ function DashboardRow({
         <View
           style={[
             styles.rowBadge,
-            badgeVariant === 'coral'
-              ? styles.rowBadgeCoral
-              : styles.rowBadgeMint,
+            badgeVariant === 'flame'
+              ? styles.rowBadgeFlame
+              : styles.rowBadgeBlush,
           ]}>
           <Text
             style={[
               styles.rowBadgeText,
-              badgeVariant === 'coral'
-                ? styles.rowBadgeTextCoral
-                : styles.rowBadgeTextMint,
+              badgeVariant === 'flame'
+                ? styles.rowBadgeTextFlame
+                : styles.rowBadgeTextBlush,
             ]}>
             {badgeText}
           </Text>
@@ -187,7 +187,7 @@ export default function ProfileScreen() {
 
   return (
     <View style={styles.screen}>
-      {/* Premium Hybrid Deep Teal Hero Header */}
+      {/* Flame-Red Hero Header */}
       <View
         style={[
           styles.heroHeader,
@@ -221,7 +221,7 @@ export default function ProfileScreen() {
               <AppIcon
                 name="edit"
                 size={14}
-                color={ColorTokens.brand.primary}
+                color={ColorTokens.brand.primaryDark}
               />
               <Text style={styles.editPillText}>Edit</Text>
             </Pressable>
@@ -253,7 +253,7 @@ export default function ProfileScreen() {
                 <AppIcon
                   name="school"
                   size={13}
-                  color={ColorTokens.brand.accent}
+                  color={ColorTokens.text.inverse}
                 />
                 <Text style={styles.heroCampusText} numberOfLines={1}>
                   {campus.name}
@@ -304,7 +304,7 @@ export default function ProfileScreen() {
                 onPress={() => router.push('/edit-profile' as Href)}
                 accessibilityLabel="Edit Personal Information"
                 badgeText={!isAuthenticated ? 'Preview' : undefined}
-                badgeVariant="mint"
+                badgeVariant="blush"
               />
             </View>
           </View>
@@ -348,13 +348,13 @@ export default function ProfileScreen() {
                 <AppIcon
                   name="school"
                   size={16}
-                  color={ColorTokens.brand.primary}
+                  color={ColorTokens.brand.primaryDark}
                 />
                 <Text style={styles.switchCampusText}>Switch Campus</Text>
                 <AppIcon
                   name="chevronRight"
                   size={16}
-                  color={ColorTokens.brand.primary}
+                  color={ColorTokens.brand.primaryDark}
                 />
               </Pressable>
             </View>
@@ -377,7 +377,7 @@ export default function ProfileScreen() {
                 onPress={() => router.push('/notifications' as Href)}
                 accessibilityLabel="Open Notifications"
                 badgeText={unreadCount > 0 ? `${unreadCount} new` : undefined}
-                badgeVariant="coral"
+                badgeVariant="flame"
                 showDivider
               />
               <DashboardRow
@@ -575,7 +575,7 @@ const styles = StyleSheet.create({
     width: 170,
     height: 170,
     borderRadius: 85,
-    backgroundColor: 'rgba(185, 245, 208, 0.08)',
+    backgroundColor: 'rgba(255, 232, 230, 0.12)',
   },
   heroDecorBottom: {
     position: 'absolute',
@@ -584,7 +584,7 @@ const styles = StyleSheet.create({
     width: 140,
     height: 140,
     borderRadius: 70,
-    backgroundColor: 'rgba(255, 115, 92, 0.1)',
+    backgroundColor: 'rgba(166, 30, 30, 0.28)',
   },
   heroInner: {
     width: '100%',
@@ -602,9 +602,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    backgroundColor: 'rgba(185, 245, 208, 0.14)',
+    backgroundColor: 'rgba(166, 30, 30, 0.68)',
     borderWidth: 1,
-    borderColor: 'rgba(185, 245, 208, 0.28)',
+    borderColor: 'rgba(255, 232, 230, 0.35)',
     borderRadius: Radii.pill,
     paddingHorizontal: 11,
     paddingVertical: 5,
@@ -616,13 +616,13 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   statusDotOnline: {
-    backgroundColor: ColorTokens.brand.accent,
+    backgroundColor: '#86EFAC',
   },
   statusDotPreview: {
-    backgroundColor: ColorTokens.brand.highlight,
+    backgroundColor: '#FDE68A',
   },
   statusPillText: {
-    color: ColorTokens.brand.accent,
+    color: ColorTokens.text.inverse,
     fontSize: 11.5,
     fontWeight: '700',
   },
@@ -636,7 +636,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   editPillText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 12.5,
     fontWeight: '800',
   },
@@ -669,7 +669,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   heroEmail: {
-    color: ColorTokens.brand.accentSoft,
+    color: 'rgba(250, 249, 244, 0.92)',
     fontSize: 13,
     fontWeight: '500',
   },
@@ -681,7 +681,7 @@ const styles = StyleSheet.create({
   },
   heroCampusText: {
     flex: 1,
-    color: ColorTokens.brand.accent,
+    color: ColorTokens.text.inverse,
     fontSize: 12.5,
     fontWeight: '700',
   },
@@ -689,14 +689,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    backgroundColor: 'rgba(5, 42, 41, 0.72)',
+    backgroundColor: 'rgba(166, 30, 30, 0.76)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 232, 230, 0.24)',
     borderRadius: Radii.md,
     paddingHorizontal: 11,
     paddingVertical: 8,
   },
   sampleNoticeStripText: {
     flex: 1,
-    color: ColorTokens.brand.accentSoft,
+    color: ColorTokens.text.inverse,
     fontSize: 11.5,
     fontWeight: '600',
   },
@@ -769,25 +771,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 4,
   },
-  rowBadgeCoral: {
-    backgroundColor: '#FFE8E4',
+  rowBadgeFlame: {
+    backgroundColor: '#FFE8E6',
     borderWidth: 1,
     borderColor: ColorTokens.brand.highlight,
   },
-  rowBadgeMint: {
+  rowBadgeBlush: {
     backgroundColor: ColorTokens.brand.accentSoft,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
   },
   rowBadgeText: {
     fontSize: 11.5,
     fontWeight: '800',
   },
-  rowBadgeTextCoral: {
-    color: ColorTokens.brand.highlightDeep,
+  rowBadgeTextFlame: {
+    color: ColorTokens.brand.primaryDark,
   },
-  rowBadgeTextMint: {
-    color: ColorTokens.brand.primary,
+  rowBadgeTextBlush: {
+    color: ColorTokens.brand.primaryDark,
   },
   campusCard: {
     backgroundColor: ColorTokens.surface.cardLight,
@@ -837,13 +839,13 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: ColorTokens.brand.accentSoft,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
     borderRadius: Radii.md,
     paddingVertical: 11,
     paddingHorizontal: 14,
   },
   switchCampusText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 14,
     fontWeight: '800',
   },
@@ -885,7 +887,7 @@ const styles = StyleSheet.create({
   },
   feedbackBannerOk: {
     backgroundColor: ColorTokens.brand.accentSoft,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
   },
   feedbackBannerNotice: {
     backgroundColor: '#FFF5F3',
@@ -898,7 +900,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   feedbackBannerTextOk: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
   },
   feedbackBannerTextNotice: {
     color: ColorTokens.brand.highlightDeep,

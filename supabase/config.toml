@@ -1,0 +1,18 @@
+# Supabase CLI / Edge Function configuration for QuickBite S6
+
+[functions.delete-account]
+verify_jwt = true
+
+[functions.create-razorpay-order]
+verify_jwt = true
+
+[functions.verify-razorpay-payment]
+verify_jwt = true
+
+[functions.get-payment-status]
+verify_jwt = true
+
+# Razorpay webhooks authenticate via X-Razorpay-Signature HMAC-SHA256
+# on raw request body rather than Supabase user JWTs.
+[functions.razorpay-webhook]
+verify_jwt = false

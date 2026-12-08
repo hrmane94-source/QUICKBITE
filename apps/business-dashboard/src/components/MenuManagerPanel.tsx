@@ -386,6 +386,31 @@ export function MenuManagerPanel({
               Changes update the Student App in real time and control whether
               students can place new orders.
             </p>
+            <div className="outlet-payment-flags">
+              {canteen.is_pilot && (
+                <span className="outlet-flag-chip outlet-flag-chip--brand">
+                  Pilot Outlet
+                </span>
+              )}
+              <span
+                className={`outlet-flag-chip ${
+                  canteen.online_payments_enabled
+                    ? 'outlet-flag-chip--enabled'
+                    : 'outlet-flag-chip--disabled'
+                }`}>
+                Online (Razorpay):{' '}
+                {canteen.online_payments_enabled ? 'Enabled' : 'Disabled'}
+              </span>
+              <span
+                className={`outlet-flag-chip ${
+                  canteen.counter_payments_enabled
+                    ? 'outlet-flag-chip--enabled'
+                    : 'outlet-flag-chip--disabled'
+                }`}>
+                Pay at Counter:{' '}
+                {canteen.counter_payments_enabled ? 'Enabled' : 'Disabled'}
+              </span>
+            </div>
           </div>
           <button
             type="button"

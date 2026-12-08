@@ -82,6 +82,8 @@ function BusinessPortalContent() {
         order.pickupToken.toLowerCase().includes(query) ||
         order.orderNumber.toLowerCase().includes(query) ||
         order.customerDisplayName.toLowerCase().includes(query) ||
+        (order.activeRazorpayPaymentId?.toLowerCase().includes(query) ?? false) ||
+        (order.activeRazorpayOrderId?.toLowerCase().includes(query) ?? false) ||
         order.items.some((item) => item.itemName.toLowerCase().includes(query))
       );
     });
@@ -134,11 +136,17 @@ function BusinessPortalContent() {
               <span className="sidebar__canteen-label">Assigned Outlet</span>
               <span
                 className={`sidebar__open-dot ${
-                  activeCanteen.is_open
-                    ? 'sidebar__open-dot--open'
-                    : 'sidebar__open-dot--closed'
+                  !activeCanteen.is_active
+                    ? 'sidebar__open-dot--onboarding'
+                    : activeCanteen.is_open
+                      ? 'sidebar__open-dot--open'
+                      : 'sidebar__open-dot--closed'
                 }`}>
-                {activeCanteen.is_open ? 'Open' : 'Closed'}
+                {!activeCanteen.is_active
+                  ? 'Onboarding'
+                  : activeCanteen.is_open
+                    ? 'Open'
+                    : 'Closed'}
               </span>
             </div>
             <div className="sidebar__canteen-name">{activeCanteen.name}</div>
@@ -219,6 +227,27 @@ function BusinessPortalContent() {
       </aside>
 
       <main className="main-content">
+        {!activeCanteen.is_active && (
+          <div className="onboarding-banner" role="status">
+            <div className="onboarding-banner__content">
+              <strong>Outlet Onboarding in Progress</strong>
+              <p>
+                <strong>{activeCanteen.name}</strong> is currently inactive and
+                hidden from the Student App while menu items, pricing, and
+                operating hours are configured.
+              </p>
+            </div>
+            {activeView === 'orders' && (
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => setActiveView('menu')}>
+                Configure Menu &amp; Hours
+              </button>
+            )}
+          </div>
+        )}
+
         {activeView === 'orders' ? (
           <>
             <header className="topbar">
@@ -226,8 +255,8 @@ function BusinessPortalContent() {
                 <h1 className="topbar__title">Canteen Order Queue</h1>
                 <p className="topbar__subtitle">
                   Live kitchen orders for <strong>{activeCanteen.name}</strong>{' '}
-                  • Accept tokens, track prep stages, and settle counter
-                  payments.
+                  • Accept verified paid tokens, track prep stages, and manage
+                  pickup.
                 </p>
               </div>
 
@@ -295,7 +324,7 @@ function BusinessPortalContent() {
                 <input
                   type="search"
                   className="search-input"
-                  placeholder="Search token, order #, student, or dish..."
+                  placeholder="Search token, order #, pay ID, student, or dish..."
                   value={searchTerm}
                   onChange={(event) => setSearchTerm(event.target.value)}
                   aria-label="Search canteen orders"

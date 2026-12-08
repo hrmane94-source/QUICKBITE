@@ -6,6 +6,7 @@ import {
   ORDER_NEXT_STATUS,
   ORDER_PROGRESS_STATUSES,
   ORDER_STATUS_META,
+  PAYMENT_STATUS_META,
 } from '@quickbite/shared';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -25,6 +26,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ColorTokens, Fonts, Radii } from '@/constants/theme';
+import { openRazorpayNativeCheckout } from '@/services/razorpay-service';
 import { useAuth } from '@/state/auth-context';
 import { useCart } from '@/state/cart-context';
 
@@ -40,6 +42,9 @@ export default function OrderTrackingScreen() {
     orders,
     isOrdersLoading,
     refreshOrders,
+    startRazorpayCheckout,
+    verifyRazorpayPayment,
+    syncPaymentStatus,
     advanceOrder,
     cancelOrder,
     simulateOrderRejection,
@@ -47,6 +52,7 @@ export default function OrderTrackingScreen() {
 
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [isPaymentBusy, setIsPaymentBusy] = useState(false);
 
   const order = orderId ? getOrderById(orderId) : orders[0];
 
@@ -82,6 +88,7 @@ export default function OrderTrackingScreen() {
   const currentMeta = ORDER_STATUS_META[order.status];
   const nextStatus = ORDER_NEXT_STATUS[order.status];
   const nextMeta = nextStatus ? ORDER_STATUS_META[nextStatus] : null;
+  const isPaymentPending = order.status === 'PAYMENT_PENDING';
   const isReady = order.status === 'READY_FOR_PICKUP';
   const isCompleted = order.status === 'COMPLETED';
   const isCancelled = order.status === 'CANCELLED';
@@ -90,13 +97,80 @@ export default function OrderTrackingScreen() {
   const isTerminal = isTerminalOrderStatus(order.status);
   const canStudentCancel = canCancelOrder(order.status);
   const canCanteenReject = canRejectOrder(order.status);
+  const isPaid =
+    order.paymentStatus === 'CAPTURED' ||
+    order.paymentStatus === 'COLLECTED_AT_COUNTER';
 
   const paymentBadgeLabel =
-    order.paymentStatus === 'COLLECTED_AT_COUNTER'
-      ? 'Paid at Counter'
-      : order.paymentStatus === 'CANCELLED'
-        ? 'Cancelled'
-        : 'Pay at Counter';
+    PAYMENT_STATUS_META[order.paymentStatus]?.shortLabel ??
+    (order.paymentMethod === 'RAZORPAY' ? 'Pending' : 'Pay at Counter');
+
+  const handleRetryOnlinePayment = async () => {
+    if (isPaymentBusy || !isPaymentPending) return;
+    setIsPaymentBusy(true);
+    setActionMessage(null);
+    try {
+      const created = await startRazorpayCheckout({
+        retryOrderId: order.id,
+        forceNewAttempt: order.paymentStatus === 'FAILED',
+      });
+      if (!created.ok) {
+        setActionMessage(created.message);
+        return;
+      }
+      if (created.alreadyCaptured) {
+        await syncPaymentStatus(order.id);
+        setActionMessage('Payment already verified and captured.');
+        return;
+      }
+      const checkout = await openRazorpayNativeCheckout({
+        razorpayKeyId: created.razorpayKeyId,
+        razorpayOrderId: created.razorpayOrderId,
+        amountPaise: created.amountPaise,
+        orderNumber: created.orderNumber,
+        canteenName: order.canteenName,
+        prefill: created.prefill,
+      });
+      if (!checkout.ok) {
+        await syncPaymentStatus(order.id);
+        setActionMessage(checkout.message);
+        return;
+      }
+      const verified = await verifyRazorpayPayment({
+        orderId: order.id,
+        razorpayOrderId: checkout.razorpayOrderId,
+        razorpayPaymentId: checkout.razorpayPaymentId,
+        razorpaySignature: checkout.razorpaySignature,
+      });
+      if (!verified.ok) {
+        setActionMessage(verified.message);
+      } else if (verified.captured) {
+        setActionMessage('Payment verified! Order sent to kitchen queue.');
+      } else {
+        setActionMessage(verified.message ?? 'Payment authorized and awaiting capture.');
+      }
+    } finally {
+      setIsPaymentBusy(false);
+    }
+  };
+
+  const handleSyncPaymentStatus = async () => {
+    if (isPaymentBusy) return;
+    setIsPaymentBusy(true);
+    setActionMessage(null);
+    try {
+      const res = await syncPaymentStatus(order.id);
+      if (!res.ok) {
+        setActionMessage(res.message);
+      } else if (String(res.order.payment_status ?? '') === 'CAPTURED') {
+        setActionMessage('Payment captured and verified! Order sent to kitchen queue.');
+      } else {
+        setActionMessage(`Current payment status: ${String(res.order.payment_status ?? order.paymentStatus)}`);
+      }
+    } finally {
+      setIsPaymentBusy(false);
+    }
+  };
 
   const performCancel = async () => {
     if (isCancelling) return;
@@ -213,6 +287,7 @@ export default function OrderTrackingScreen() {
         <View
           style={[
             styles.tokenCard,
+            isPaymentPending && styles.tokenCardPaymentPending,
             isReady && styles.tokenCardReady,
             isCompleted && styles.tokenCardCompleted,
             isCancelledOrRejected && styles.tokenCardClosed,
@@ -221,28 +296,35 @@ export default function OrderTrackingScreen() {
             <Text
               style={[
                 styles.tokenLabel,
+                isPaymentPending && styles.tokenLabelPending,
                 (isReady || isCompleted) && styles.tokenLabelInverse,
                 isCancelledOrRejected && styles.tokenLabelClosed,
               ]}>
-              {isReady
-                ? 'READY AT PICKUP COUNTER'
-                : isCompleted
-                  ? 'ORDER COLLECTED'
-                  : isCancelled
-                    ? 'ORDER CANCELLED'
-                    : isRejected
-                      ? 'ORDER REJECTED'
-                      : 'DIGITAL PICKUP TOKEN'}
+              {isPaymentPending
+                ? order.paymentStatus === 'FAILED'
+                  ? 'PAYMENT FAILED • NOT SENT TO KITCHEN'
+                  : 'PAYMENT VERIFICATION PENDING'
+                : isReady
+                  ? 'READY AT PICKUP COUNTER'
+                  : isCompleted
+                    ? 'ORDER COLLECTED'
+                    : isCancelled
+                      ? 'ORDER CANCELLED'
+                      : isRejected
+                        ? 'ORDER REJECTED'
+                        : 'DIGITAL PICKUP TOKEN'}
             </Text>
             <View
               style={[
                 styles.statusPill,
-                (isReady || isCompleted) && styles.statusPillMint,
+                isPaymentPending && styles.statusPillPending,
+                (isReady || isCompleted) && styles.statusPillLightOnDark,
                 isCancelledOrRejected && styles.statusPillClosed,
               ]}>
               <Text
                 style={[
                   styles.statusPillText,
+                  isPaymentPending && styles.statusPillTextPending,
                   (isReady || isCompleted) && styles.statusPillTextDark,
                   isCancelledOrRejected && styles.statusPillTextClosed,
                 ]}>
@@ -254,16 +336,18 @@ export default function OrderTrackingScreen() {
           <Text
             style={[
               styles.tokenValue,
+              isPaymentPending && styles.tokenValuePending,
               isReady && styles.tokenValueReady,
               isCompleted && styles.tokenValueCompleted,
               isCancelledOrRejected && styles.tokenValueClosed,
             ]}>
-            {order.pickupToken}
+            {isPaymentPending ? 'UNPAID' : order.pickupToken}
           </Text>
 
           <Text
             style={[
               styles.statusDescription,
+              isPaymentPending && styles.tokenLabelPending,
               (isReady || isCompleted) && styles.statusDescriptionInverse,
               isCancelledOrRejected && styles.statusDescriptionClosed,
             ]}>
@@ -289,8 +373,39 @@ export default function OrderTrackingScreen() {
           )}
         </View>
 
-        {/* Dedicated Terminal Status Banner for CANCELLED / REJECTED OR 5-stage Stepper */}
-        {isCancelledOrRejected ? (
+        {/* Dedicated Terminal Banner OR Payment Recovery Card OR 5-stage Stepper */}
+        {isPaymentPending ? (
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>Online Payment Verification</Text>
+            <Text style={styles.cancelHelpText}>
+              Unpaid orders are held safely until Razorpay capture is verified. Complete payment below or check status if you already paid.
+            </Text>
+            <View style={styles.simActionsCol}>
+              <Pressable
+                onPress={() => void handleRetryOnlinePayment()}
+                disabled={isPaymentBusy}
+                style={({ pressed }) => [styles.simBtn, pressed && styles.pressed]}>
+                {isPaymentBusy ? (
+                  <ActivityIndicator size="small" color="#FAF9F4" />
+                ) : (
+                  <Text style={styles.simBtnText}>
+                    {order.paymentStatus === 'FAILED'
+                      ? `Retry Payment • ${formatPaiseToInr(order.totalPaise)}`
+                      : `Complete Payment • ${formatPaiseToInr(order.totalPaise)}`}
+                  </Text>
+                )}
+              </Pressable>
+              <Pressable
+                onPress={() => void handleSyncPaymentStatus()}
+                disabled={isPaymentBusy}
+                style={({ pressed }) => [styles.secondaryActionBtn, pressed && styles.pressed]}>
+                <Text style={styles.secondaryActionBtnText}>
+                  Check Payment Status
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : isCancelledOrRejected ? (
           <View style={styles.terminalBannerCard} accessibilityRole="alert">
             <View style={styles.terminalBannerHeader}>
               <View style={styles.terminalIconCircle}>
@@ -527,25 +642,46 @@ export default function OrderTrackingScreen() {
               </Text>
             </View>
             <View style={styles.metaRow}>
-              <Text style={styles.metaLabel}>Payment</Text>
+              <Text style={styles.metaLabel}>Payment Method</Text>
+              <Text style={styles.metaValue}>
+                {order.paymentMethod === 'RAZORPAY'
+                  ? 'Razorpay Online'
+                  : 'Pay at Counter'}
+              </Text>
+            </View>
+            <View style={styles.metaRow}>
+              <Text style={styles.metaLabel}>Payment Status</Text>
               <View
                 style={[
                   styles.paymentBadge,
-                  order.paymentStatus === 'COLLECTED_AT_COUNTER' &&
-                    styles.paymentBadgePaid,
-                  order.paymentStatus === 'CANCELLED' &&
+                  isPaid && styles.paymentBadgePaid,
+                  (order.paymentStatus === 'CANCELLED' ||
+                    order.paymentStatus === 'FAILED') &&
                     styles.paymentBadgeCancelled,
                 ]}>
                 <Text
                   style={[
                     styles.paymentBadgeText,
-                    order.paymentStatus === 'CANCELLED' &&
+                    isPaid && styles.paymentBadgeTextPaid,
+                    (order.paymentStatus === 'CANCELLED' ||
+                      order.paymentStatus === 'FAILED') &&
                       styles.paymentBadgeTextCancelled,
                   ]}>
                   {paymentBadgeLabel}
                 </Text>
               </View>
             </View>
+            {order.activeRazorpayPaymentId ? (
+              <View style={styles.metaRow}>
+                <Text style={styles.metaLabel}>Razorpay Payment ID</Text>
+                <Text style={styles.orderIdChipText}>{order.activeRazorpayPaymentId}</Text>
+              </View>
+            ) : order.activeRazorpayOrderId ? (
+              <View style={styles.metaRow}>
+                <Text style={styles.metaLabel}>Razorpay Order Ref</Text>
+                <Text style={styles.orderIdChipText}>{order.activeRazorpayOrderId}</Text>
+              </View>
+            ) : null}
             <View style={styles.metaRow}>
               <Text style={styles.metaLabel}>Placed at</Text>
               <Text style={styles.metaValue}>{order.createdAtLabel}</Text>
@@ -569,9 +705,13 @@ export default function OrderTrackingScreen() {
 
           <View style={styles.itemRow}>
             <Text style={styles.totalLabel}>
-              {order.paymentStatus === 'COLLECTED_AT_COUNTER'
-                ? 'Total paid'
-                : 'Total payable at counter'}
+              {order.paymentStatus === 'CAPTURED'
+                ? 'Total paid online'
+                : order.paymentStatus === 'COLLECTED_AT_COUNTER'
+                  ? 'Total paid at counter'
+                  : order.paymentStatus === 'REFUNDED'
+                    ? 'Total refunded'
+                    : 'Order total'}
             </Text>
             <Text style={styles.totalValue}>
               {formatPaiseToInr(order.totalPaise)}
@@ -633,18 +773,22 @@ const styles = StyleSheet.create({
     backgroundColor: ColorTokens.brand.accentSoft,
     borderRadius: Radii.lg,
     borderWidth: 1.5,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
     padding: 18,
     alignItems: 'center',
     gap: 8,
   },
+  tokenCardPaymentPending: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#FDE68A',
+  },
   tokenCardReady: {
     backgroundColor: ColorTokens.brand.primary,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.primaryDark,
   },
   tokenCardCompleted: {
-    backgroundColor: '#133C3A',
-    borderColor: ColorTokens.brand.accent,
+    backgroundColor: '#1E1B1A',
+    borderColor: ColorTokens.brand.primary,
   },
   tokenCardClosed: {
     backgroundColor: '#FEF2F2',
@@ -657,13 +801,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   tokenLabel: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.8,
   },
+  tokenLabelPending: {
+    color: '#92400E',
+  },
   tokenLabelInverse: {
-    color: ColorTokens.brand.accent,
+    color: 'rgba(250, 249, 244, 0.92)',
   },
   tokenLabelClosed: {
     color: '#991B1B',
@@ -674,19 +821,25 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: Radii.pill,
   },
-  statusPillMint: {
-    backgroundColor: ColorTokens.brand.accent,
+  statusPillPending: {
+    backgroundColor: '#B45309',
+  },
+  statusPillLightOnDark: {
+    backgroundColor: '#FAF9F4',
   },
   statusPillClosed: {
     backgroundColor: '#991B1B',
   },
   statusPillText: {
-    color: ColorTokens.brand.accent,
+    color: '#FAF9F4',
     fontSize: 11,
     fontWeight: '800',
   },
+  statusPillTextPending: {
+    color: '#FFFFFF',
+  },
   statusPillTextDark: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
   },
   statusPillTextClosed: {
     color: '#FAF9F4',
@@ -699,8 +852,12 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
     marginTop: 2,
   },
+  tokenValuePending: {
+    color: '#92400E',
+    fontSize: 34,
+  },
   tokenValueReady: {
-    color: ColorTokens.brand.accent,
+    color: '#FAF9F4',
     fontSize: 50,
   },
   tokenValueCompleted: {
@@ -713,7 +870,7 @@ const styles = StyleSheet.create({
     textDecorationLine: 'line-through',
   },
   statusDescription: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 14,
     fontWeight: '600',
     textAlign: 'center',
@@ -845,13 +1002,13 @@ const styles = StyleSheet.create({
   refreshBtn: {
     backgroundColor: ColorTokens.brand.accentSoft,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radii.pill,
   },
   refreshBtnText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 11.5,
     fontWeight: '700',
   },
@@ -861,7 +1018,7 @@ const styles = StyleSheet.create({
   paymentBadge: {
     backgroundColor: ColorTokens.brand.accentSoft,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: Radii.pill,
@@ -875,9 +1032,12 @@ const styles = StyleSheet.create({
     borderColor: '#FCA5A5',
   },
   paymentBadgeText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 12,
     fontWeight: '800',
+  },
+  paymentBadgeTextPaid: {
+    color: '#065F46',
   },
   paymentBadgeTextCancelled: {
     color: '#991B1B',
@@ -910,7 +1070,7 @@ const styles = StyleSheet.create({
   },
   stageDotCurrent: {
     borderColor: ColorTokens.brand.primary,
-    backgroundColor: ColorTokens.brand.accent,
+    backgroundColor: ColorTokens.brand.accentSoft,
   },
   stageCheck: {
     color: '#FAF9F4',
@@ -1023,10 +1183,23 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   simBadgeText: {
-    color: ColorTokens.brand.accent,
+    color: '#FAF9F4',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.6,
+  },
+  secondaryActionBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: ColorTokens.surface.divider,
+    borderRadius: Radii.md,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  secondaryActionBtnText: {
+    color: ColorTokens.brand.textPrimary,
+    fontSize: 13.5,
+    fontWeight: '700',
   },
   simSubLabel: {
     color: ColorTokens.text.secondary,

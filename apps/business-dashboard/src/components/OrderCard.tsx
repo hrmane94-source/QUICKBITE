@@ -1,8 +1,10 @@
 import {
+  canStaffAdvanceOrder,
   formatPaiseToInr,
   ORDER_NEXT_ACTION_LABEL,
   ORDER_STATUS_META,
   PAYMENT_STATUS_META,
+  type ServerPaymentStatus,
 } from '@quickbite/shared';
 import { type FormEvent, useState } from 'react';
 
@@ -25,6 +27,30 @@ const REJECT_PRESETS = [
   'High counter rush — unable to fulfil',
 ] as const;
 
+function getPaymentBadgeLabel(
+  paymentMethod: string,
+  paymentStatus: ServerPaymentStatus
+): string {
+  switch (paymentStatus) {
+    case 'CAPTURED':
+      return 'Paid Online';
+    case 'REFUNDED':
+      return 'Refunded';
+    case 'FAILED':
+      return 'Payment Failed';
+    case 'AUTHORIZED':
+      return 'Authorized';
+    case 'COLLECTED_AT_COUNTER':
+      return 'Paid at Counter';
+    case 'CANCELLED':
+      return 'Payment Cancelled';
+    case 'PENDING':
+      return paymentMethod === 'PAY_AT_COUNTER'
+        ? 'Pay at Counter'
+        : 'Payment Pending';
+  }
+}
+
 export function OrderCard({
   order,
   isBusy,
@@ -44,7 +70,15 @@ export function OrderCard({
   const isCompleted = order.status === 'COMPLETED';
   const isCancelledOrRejected =
     order.status === 'CANCELLED' || order.status === 'REJECTED';
-  const isPaymentPending = order.paymentStatus === 'PENDING';
+  const isRazorpayOrder = order.paymentMethod === 'RAZORPAY';
+  const isCounterOrder = order.paymentMethod === 'PAY_AT_COUNTER';
+  const isCounterPaymentPending =
+    isCounterOrder && order.paymentStatus === 'PENDING';
+  const advanceGuard = canStaffAdvanceOrder(
+    order.status,
+    order.paymentMethod,
+    order.paymentStatus
+  );
 
   const handleConfirmReject = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -63,8 +97,31 @@ export function OrderCard({
 
   const renderPrimaryActionLabel = () => {
     if (isBusy) return 'Updating...';
-    if (isReady && isPaymentPending) return 'Complete & Collect Cash';
+    if (isReady && isCounterPaymentPending) return 'Complete & Collect Cash';
     return nextActionLabel ?? '';
+  };
+
+  const renderTerminalLabel = () => {
+    if (order.status === 'COMPLETED') {
+      if (order.paymentStatus === 'CAPTURED') {
+        return 'Completed • Paid Online';
+      }
+      if (order.paymentStatus === 'COLLECTED_AT_COUNTER') {
+        return 'Completed • Paid at Counter';
+      }
+      if (order.paymentStatus === 'REFUNDED') {
+        return 'Completed • Refunded';
+      }
+      return 'Completed • Payment Pending';
+    }
+    if (order.status === 'REJECTED') {
+      return order.paymentStatus === 'REFUNDED'
+        ? 'Rejected • Refunded'
+        : 'Rejected • Terminal';
+    }
+    return order.paymentStatus === 'REFUNDED'
+      ? 'Cancelled • Refunded'
+      : 'Cancelled • Terminal';
   };
 
   const reasonText =
@@ -100,16 +157,38 @@ export function OrderCard({
             className={`status-badge status-badge--${order.status.toLowerCase()}`}>
             {statusMeta.label}
           </span>
-          <span
-            className={`payment-badge payment-badge--${order.paymentStatus.toLowerCase()}`}>
-            {order.paymentStatus === 'COLLECTED_AT_COUNTER'
-              ? 'Paid at Counter'
-              : order.paymentStatus === 'CANCELLED'
-                ? 'Payment Cancelled'
-                : 'Pay at Counter'}
-          </span>
+          <div className="order-card__payment-badges">
+            <span
+              className={`payment-method-chip ${
+                isRazorpayOrder
+                  ? 'payment-method-chip--online'
+                  : 'payment-method-chip--counter'
+              }`}>
+              {isRazorpayOrder ? 'Online (Razorpay)' : 'Pay at Counter'}
+            </span>
+            <span
+              className={`payment-badge payment-badge--${order.paymentStatus.toLowerCase()}`}
+              title={paymentMeta.label}>
+              {getPaymentBadgeLabel(order.paymentMethod, order.paymentStatus)}
+            </span>
+          </div>
         </div>
       </div>
+
+      {(order.activeRazorpayPaymentId || order.activeRazorpayOrderId) && (
+        <div className="order-card__payment-ref">
+          {order.activeRazorpayPaymentId && (
+            <span className="order-card__ref-item">
+              Pay ID: <code>{order.activeRazorpayPaymentId}</code>
+            </span>
+          )}
+          {order.activeRazorpayOrderId && (
+            <span className="order-card__ref-item">
+              RZP Order: <code>{order.activeRazorpayOrderId}</code>
+            </span>
+          )}
+        </div>
+      )}
 
       <ul className="order-card__items">
         {order.items.map((item) => (
@@ -129,6 +208,12 @@ export function OrderCard({
           </li>
         ))}
       </ul>
+
+      {!isTerminal && !advanceGuard.ok && advanceGuard.reason && (
+        <div className="order-card__guard-alert" role="alert">
+          <strong>Preparation Locked:</strong> {advanceGuard.reason}
+        </div>
+      )}
 
       {reasonText && (
         <div className="order-card__reason-box" role="note">
@@ -223,7 +308,7 @@ export function OrderCard({
                 </button>
               )}
 
-              {order.status !== 'PLACED' && isPaymentPending && (
+              {order.status !== 'PLACED' && isCounterPaymentPending && (
                 <button
                   type="button"
                   className="secondary-btn"
@@ -237,10 +322,11 @@ export function OrderCard({
                 <button
                   type="button"
                   className="action-btn"
-                  disabled={isBusy}
+                  disabled={isBusy || !advanceGuard.ok}
+                  title={!advanceGuard.ok ? advanceGuard.reason : undefined}
                   onClick={() =>
                     void onAdvance(order.id, {
-                      markPaymentCollected: isReady && isPaymentPending,
+                      markPaymentCollected: isReady && isCounterPaymentPending,
                     })
                   }>
                   {renderPrimaryActionLabel()}
@@ -250,15 +336,7 @@ export function OrderCard({
           )}
 
           {isTerminal && (
-            <span className="completed-tag">
-              {order.status === 'COMPLETED'
-                ? order.paymentStatus === 'COLLECTED_AT_COUNTER'
-                  ? 'Completed • Paid at Counter'
-                  : 'Completed • Payment Pending'
-                : order.status === 'REJECTED'
-                  ? 'Rejected • Terminal'
-                  : 'Cancelled • Terminal'}
-            </span>
+            <span className="completed-tag">{renderTerminalLabel()}</span>
           )}
         </div>
       </div>

@@ -39,7 +39,7 @@ export function PrimaryAuthButton({
         <View style={styles.loadingRow}>
           <ActivityIndicator
             size="small"
-            color={isSecondary ? ColorTokens.brand.primary : '#FAF9F4'}
+            color={isSecondary ? ColorTokens.brand.primaryDark : '#FAF9F4'}
           />
           <Text
             style={[
@@ -77,7 +77,7 @@ const styles = StyleSheet.create({
   secondary: {
     backgroundColor: ColorTokens.brand.accentSoft,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
   },
   disabled: {
     opacity: 0.55,
@@ -98,6 +98,6 @@ const styles = StyleSheet.create({
     color: '#FAF9F4',
   },
   secondaryText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
   },
 });

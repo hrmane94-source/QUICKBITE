@@ -223,7 +223,7 @@ export default function EditProfileScreen() {
 
   return (
     <View style={styles.screen}>
-      {/* Deep Teal Header */}
+      {/* Flame-Red Header */}
       <View
         style={[styles.header, { paddingTop: Math.max(insets.top + 8, 18) }]}>
         <View style={styles.decorCircle} pointerEvents="none" />
@@ -501,7 +501,7 @@ const styles = StyleSheet.create({
     width: 150,
     height: 150,
     borderRadius: 75,
-    backgroundColor: 'rgba(185, 245, 208, 0.08)',
+    backgroundColor: 'rgba(255, 232, 230, 0.12)',
   },
   headerTopRow: {
     flexDirection: 'row',
@@ -518,15 +518,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerBadge: {
-    backgroundColor: 'rgba(185, 245, 208, 0.16)',
+    backgroundColor: 'rgba(166, 30, 30, 0.68)',
     borderWidth: 1,
-    borderColor: 'rgba(185, 245, 208, 0.3)',
+    borderColor: 'rgba(255, 232, 230, 0.35)',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radii.pill,
   },
   headerBadgeText: {
-    color: ColorTokens.brand.accent,
+    color: '#FAF9F4',
     fontSize: 11,
     fontWeight: '700',
   },
@@ -537,7 +537,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
   },
   headerSubtitle: {
-    color: ColorTokens.brand.accent,
+    color: 'rgba(250, 249, 244, 0.92)',
     fontSize: 13.5,
     lineHeight: 19,
     fontWeight: '500',
@@ -559,7 +559,7 @@ const styles = StyleSheet.create({
     backgroundColor: ColorTokens.brand.accentSoft,
     borderRadius: Radii.lg,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
     padding: 13,
   },
   noticeIconBox: {
@@ -572,7 +572,7 @@ const styles = StyleSheet.create({
   },
   noticeText: {
     flex: 1,
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 12.5,
     fontWeight: '600',
     lineHeight: 18,
@@ -589,7 +589,7 @@ const styles = StyleSheet.create({
   },
   successBannerText: {
     flex: 1,
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 13,
     fontWeight: '700',
     lineHeight: 18.5,
@@ -682,7 +682,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   swatchTextSelected: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontWeight: '800',
   },
   formCard: {
@@ -717,7 +717,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   lockBadgeText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 10.5,
     fontWeight: '700',
   },

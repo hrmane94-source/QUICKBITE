@@ -153,7 +153,7 @@ function PreferenceSectionCard({
                   false: ColorTokens.surface.divider,
                   true: ColorTokens.brand.primary,
                 }}
-                thumbColor={isEnabled ? ColorTokens.brand.accent : '#FFFFFF'}
+                thumbColor="#FFFFFF"
                 ios_backgroundColor={ColorTokens.surface.divider}
                 accessibilityRole="switch"
                 accessibilityLabel={option.label}
@@ -215,7 +215,7 @@ export default function NotificationPreferencesScreen() {
 
   return (
     <View style={styles.screen}>
-      {/* Deep Teal Brand Header */}
+      {/* Flame-Red Brand Header */}
       <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 18) }]}>
         <View style={styles.decorCircle} pointerEvents="none" />
 
@@ -425,7 +425,7 @@ const styles = StyleSheet.create({
     width: 150,
     height: 150,
     borderRadius: 75,
-    backgroundColor: 'rgba(185, 245, 208, 0.08)',
+    backgroundColor: 'rgba(255, 232, 230, 0.12)',
   },
   headerTopRow: {
     flexDirection: 'row',
@@ -442,15 +442,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerBadge: {
-    backgroundColor: 'rgba(185, 245, 208, 0.16)',
+    backgroundColor: 'rgba(166, 30, 30, 0.68)',
     borderWidth: 1,
-    borderColor: 'rgba(185, 245, 208, 0.3)',
+    borderColor: 'rgba(255, 232, 230, 0.35)',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radii.pill,
   },
   headerBadgeText: {
-    color: ColorTokens.brand.accent,
+    color: '#FAF9F4',
     fontSize: 11,
     fontWeight: '700',
   },
@@ -461,7 +461,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
   },
   headerSubtitle: {
-    color: 'rgba(250, 249, 244, 0.84)',
+    color: 'rgba(250, 249, 244, 0.92)',
     fontSize: 13.5,
     lineHeight: 19,
     marginTop: 4,
@@ -485,7 +485,7 @@ const styles = StyleSheet.create({
     gap: 10,
     backgroundColor: ColorTokens.brand.accentSoft,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
     borderRadius: Radii.md,
     padding: 13,
   },
@@ -500,7 +500,7 @@ const styles = StyleSheet.create({
   },
   prototypeBannerText: {
     flex: 1,
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 12.5,
     fontWeight: '600',
     lineHeight: 18,
@@ -611,7 +611,7 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     backgroundColor: ColorTokens.brand.accentSoft,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
@@ -667,14 +667,14 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: ColorTokens.brand.accentSoft,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
     borderRadius: Radii.md,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
   feedbackBannerText: {
     flex: 1,
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 12.5,
     fontWeight: '700',
   },

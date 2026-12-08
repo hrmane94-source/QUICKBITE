@@ -61,7 +61,7 @@ const styles = StyleSheet.create({
     width: 150,
     height: 150,
     borderRadius: 75,
-    backgroundColor: 'rgba(185, 245, 208, 0.08)',
+    backgroundColor: 'rgba(255, 232, 230, 0.12)',
   },
   topRow: {
     flexDirection: 'row',
@@ -78,15 +78,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   badge: {
-    backgroundColor: 'rgba(185, 245, 208, 0.16)',
+    backgroundColor: 'rgba(166, 30, 30, 0.68)',
     borderWidth: 1,
-    borderColor: 'rgba(185, 245, 208, 0.3)',
+    borderColor: 'rgba(255, 232, 230, 0.35)',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radii.pill,
   },
   badgeText: {
-    color: ColorTokens.brand.accent,
+    color: '#FAF9F4',
     fontSize: 11,
     fontWeight: '700',
   },
@@ -97,7 +97,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
   },
   subtitle: {
-    color: ColorTokens.brand.accent,
+    color: 'rgba(250, 249, 244, 0.92)',
     fontSize: 13.5,
     lineHeight: 19,
     fontWeight: '500',

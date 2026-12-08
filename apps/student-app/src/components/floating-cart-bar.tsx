@@ -40,7 +40,7 @@ export function FloatingCartBar({ bottomOffset = 16 }: FloatingCartBarProps) {
 
         <View style={styles.rightGroup}>
           <Text style={styles.ctaText}>View order</Text>
-          <AppIcon name="chevronRight" size={18} color={ColorTokens.brand.accent} />
+          <AppIcon name="chevronRight" size={18} color={ColorTokens.text.inverse} />
         </View>
       </Pressable>
     </View>
@@ -62,7 +62,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    shadowColor: '#073B3A',
+    shadowColor: '#1E1B1A',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.22,
     shadowRadius: 12,
@@ -88,7 +88,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   countText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 13,
     fontWeight: '800',
   },
@@ -98,7 +98,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   metaText: {
-    color: ColorTokens.brand.accent,
+    color: 'rgba(250, 249, 244, 0.9)',
     fontSize: 12,
     fontWeight: '500',
   },

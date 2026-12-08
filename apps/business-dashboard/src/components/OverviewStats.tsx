@@ -34,14 +34,14 @@ export function OverviewStats({ counts }: OverviewStatsProps) {
       label: 'Ready for Pickup',
       value: String(counts.ready),
       hint: 'At pickup counter',
-      tone: 'mint',
+      tone: 'success',
     },
     {
       key: 'completed',
       label: 'Completed',
       value: String(counts.completed),
       hint: `${counts.cancelledRejected} cancelled/rejected`,
-      tone: 'teal',
+      tone: 'brand',
     },
   ] as const;
 
@@ -59,11 +59,27 @@ export function OverviewStats({ counts }: OverviewStatsProps) {
         ))}
       </div>
 
-      <div className="revenue-strip" aria-label="Counter Payment Summary">
+      <div className="revenue-strip" aria-label="Revenue & Payment Summary">
+        <div className="revenue-card revenue-card--online">
+          <div>
+            <span className="revenue-card__label">
+              Online Revenue (Verified)
+            </span>
+            <p className="revenue-card__sub">
+              Captured Razorpay online payments
+            </p>
+          </div>
+          <strong
+            className="revenue-card__amount"
+            data-testid="stat-online-revenue">
+            {formatPaiseToInr(counts.onlineRevenuePaise)}
+          </strong>
+        </div>
+
         <div className="revenue-card revenue-card--collected">
           <div>
             <span className="revenue-card__label">
-              Collected Counter Revenue
+              Counter Collected (Historical)
             </span>
             <p className="revenue-card__sub">
               Orders settled with Pay at Counter
@@ -72,7 +88,7 @@ export function OverviewStats({ counts }: OverviewStatsProps) {
           <strong
             className="revenue-card__amount"
             data-testid="stat-collected-revenue">
-            {formatPaiseToInr(counts.collectedRevenuePaise)}
+            {formatPaiseToInr(counts.collectedCounterRevenuePaise)}
           </strong>
         </div>
 
@@ -82,13 +98,27 @@ export function OverviewStats({ counts }: OverviewStatsProps) {
               Pending Counter Collection
             </span>
             <p className="revenue-card__sub">
-              Active / completed orders awaiting cash collection
+              Counter orders awaiting cash settlement
             </p>
           </div>
           <strong
             className="revenue-card__amount"
             data-testid="stat-pending-collection">
             {formatPaiseToInr(counts.pendingCollectionPaise)}
+          </strong>
+        </div>
+
+        <div className="revenue-card revenue-card--refunded">
+          <div>
+            <span className="revenue-card__label">Refunded Online</span>
+            <p className="revenue-card__sub">
+              Cancelled or rejected Razorpay refunds
+            </p>
+          </div>
+          <strong
+            className="revenue-card__amount"
+            data-testid="stat-refunded-revenue">
+            {formatPaiseToInr(counts.refundedPaise)}
           </strong>
         </div>
       </div>

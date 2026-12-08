@@ -19,6 +19,7 @@ export const TERMINAL_ORDER_STATUSES = [
 ] as const;
 
 export const ALL_ORDER_STATUSES = [
+  'PAYMENT_PENDING',
   'PLACED',
   'ACCEPTED',
   'PREPARING',
@@ -44,6 +45,13 @@ export interface OrderStatusMeta {
 }
 
 export const ORDER_STATUS_META: Record<CanonicalOrderStatus, OrderStatusMeta> = {
+  PAYMENT_PENDING: {
+    status: 'PAYMENT_PENDING',
+    label: 'Awaiting Payment',
+    description: 'Complete your online Razorpay payment to confirm this order',
+    stepIndex: -1,
+    isTerminal: false,
+  },
   PLACED: {
     status: 'PLACED',
     label: 'Order Placed',
@@ -99,6 +107,7 @@ export const ORDER_NEXT_STATUS: Record<
   CanonicalOrderStatus,
   CanonicalOrderStatus | null
 > = {
+  PAYMENT_PENDING: null,
   PLACED: 'ACCEPTED',
   ACCEPTED: 'PREPARING',
   PREPARING: 'READY_FOR_PICKUP',
@@ -112,6 +121,7 @@ export const ORDER_NEXT_ACTION_LABEL: Record<
   CanonicalOrderStatus,
   string | null
 > = {
+  PAYMENT_PENDING: null,
   PLACED: 'Accept Order',
   ACCEPTED: 'Start Preparing',
   PREPARING: 'Mark Ready for Pickup',
@@ -127,6 +137,7 @@ export const ORDER_NEXT_ACTION_LABEL: Record<
  * (before kitchen preparation begins at PREPARING).
  */
 export const CANCELLABLE_ORDER_STATUSES: readonly CanonicalOrderStatus[] = [
+  'PAYMENT_PENDING',
   'PLACED',
   'ACCEPTED',
 ];
@@ -252,4 +263,54 @@ export function formatPaiseToInr(paise: number): string {
     return `${sign}₹${rupees}`;
   }
   return `${sign}₹${rupees}.${remainder.toString().padStart(2, '0')}`;
+}
+
+/**
+ * Kitchen visibility invariant matching PostgreSQL RLS & queue guards:
+ * Unpaid/incomplete RAZORPAY checkouts (PAYMENT_PENDING or uncaptured) must NEVER
+ * appear in the kitchen queue.
+ */
+export function isOrderVisibleInKitchenQueue(
+  status: string,
+  paymentMethod: string,
+  paymentStatus: string
+): boolean {
+  if (status === 'PAYMENT_PENDING') {
+    return false;
+  }
+  if (paymentMethod === 'RAZORPAY') {
+    return paymentStatus === 'CAPTURED' || paymentStatus === 'REFUNDED';
+  }
+  return true;
+}
+
+/**
+ * Staff preparation invariant:
+ * Canteen staff may accept, prepare, ready, or complete an order ONLY once
+ * payment is captured (for online orders) or counter-payment is permitted.
+ */
+export function canStaffAdvanceOrder(
+  status: CanonicalOrderStatus,
+  paymentMethod: string,
+  paymentStatus: string
+): { readonly ok: boolean; readonly reason?: string } {
+  if (status === 'PAYMENT_PENDING') {
+    return {
+      ok: false,
+      reason: 'Unpaid checkout attempts cannot enter kitchen preparation.',
+    };
+  }
+  if (isTerminalOrderStatus(status)) {
+    return {
+      ok: false,
+      reason: `${ORDER_STATUS_META[status].label} orders cannot be modified.`,
+    };
+  }
+  if (paymentMethod === 'RAZORPAY' && paymentStatus !== 'CAPTURED') {
+    return {
+      ok: false,
+      reason: `Cannot advance online order while payment status is ${paymentStatus}.`,
+    };
+  }
+  return { ok: true };
 }

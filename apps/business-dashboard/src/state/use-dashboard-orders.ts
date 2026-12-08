@@ -1,8 +1,10 @@
 import {
   type CanonicalOrderStatus,
+  canStaffAdvanceOrder,
   canTransitionOrderStatus,
   type Database,
   formatPaiseToInr,
+  isOrderVisibleInKitchenQueue,
   ORDER_NEXT_STATUS,
   ORDER_STATUS_META,
   type ServerPaymentStatus,
@@ -59,6 +61,10 @@ export interface DashboardOrder {
   status: CanonicalOrderStatus;
   paymentMethod: string;
   paymentStatus: ServerPaymentStatus;
+  activeRazorpayOrderId: string | null;
+  activeRazorpayPaymentId: string | null;
+  paidAt: string | null;
+  refundedAt: string | null;
   subtotalPaise: number;
   chargesPaise: number;
   totalPaise: number;
@@ -85,8 +91,10 @@ export interface OrderDashboardCounts {
   completed: number;
   cancelledRejected: number;
   activeQueue: number;
-  collectedRevenuePaise: number;
+  onlineRevenuePaise: number;
+  collectedCounterRevenuePaise: number;
   pendingCollectionPaise: number;
+  refundedPaise: number;
 }
 
 export interface DashboardFeedback {
@@ -149,6 +157,10 @@ function mapOrderRow(
     status: row.status as CanonicalOrderStatus,
     paymentMethod: row.payment_method,
     paymentStatus: row.payment_status as ServerPaymentStatus,
+    activeRazorpayOrderId: row.active_razorpay_order_id,
+    activeRazorpayPaymentId: row.active_razorpay_payment_id,
+    paidAt: row.paid_at,
+    refundedAt: row.refunded_at,
     subtotalPaise: row.subtotal_paise,
     chargesPaise: row.charges_paise,
     totalPaise: row.total_paise,
@@ -177,6 +189,16 @@ function mapJoinedOrderRow(row: OrderWithItemsRow): DashboardOrder {
 
 function sortOrdersNewestFirst(list: DashboardOrder[]): DashboardOrder[] {
   return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+function isVisibleDashboardOrder(
+  row: Pick<OrderRow, 'status' | 'payment_method' | 'payment_status'>
+): boolean {
+  return isOrderVisibleInKitchenQueue(
+    row.status,
+    row.payment_method,
+    row.payment_status
+  );
 }
 
 export function matchesFilterTab(
@@ -210,6 +232,8 @@ export function useDashboardOrders(canteenId: string | null) {
 
   const activeCanteenIdRef = useRef<string | null>(canteenId);
   activeCanteenIdRef.current = canteenId;
+  const ordersRef = useRef<DashboardOrder[]>(orders);
+  ordersRef.current = orders;
 
   const setOrderBusy = useCallback((orderId: string, busy: boolean) => {
     setBusyOrderIds((prev) => {
@@ -223,6 +247,11 @@ export function useDashboardOrders(canteenId: string | null) {
   }, []);
 
   const upsertOrderRow = useCallback((updatedRow: OrderRow) => {
+    if (!isVisibleDashboardOrder(updatedRow)) {
+      setOrders((prev) => prev.filter((order) => order.id !== updatedRow.id));
+      return;
+    }
+
     setOrders((prev) => {
       const existing = prev.find((o) => o.id === updatedRow.id);
       const mapped = mapOrderRow(updatedRow, existing?.items ?? []);
@@ -241,12 +270,19 @@ export function useDashboardOrders(canteenId: string | null) {
         .select('*, order_items(*)')
         .eq('id', orderId)
         .eq('canteen_id', targetCanteenId)
+        .neq('status', 'PAYMENT_PENDING')
         .maybeSingle();
 
       if (error || !data) return;
       if (activeCanteenIdRef.current !== targetCanteenId) return;
 
-      const mapped = mapJoinedOrderRow(data as unknown as OrderWithItemsRow);
+      const row = data as unknown as OrderWithItemsRow;
+      if (!isVisibleDashboardOrder(row)) {
+        setOrders((prev) => prev.filter((o) => o.id !== row.id));
+        return;
+      }
+
+      const mapped = mapJoinedOrderRow(row);
       setOrders((prev) => {
         const exists = prev.some((o) => o.id === mapped.id);
         if (exists) {
@@ -275,6 +311,7 @@ export function useDashboardOrders(canteenId: string | null) {
           .from('orders')
           .select('*, order_items(*)')
           .eq('canteen_id', canteenId)
+          .neq('status', 'PAYMENT_PENDING')
           .order('created_at', { ascending: false });
 
         if (activeCanteenIdRef.current !== canteenId) return;
@@ -287,9 +324,9 @@ export function useDashboardOrders(canteenId: string | null) {
           return;
         }
 
-        const mapped = ((data ?? []) as unknown as OrderWithItemsRow[]).map(
-          mapJoinedOrderRow
-        );
+        const mapped = ((data ?? []) as unknown as OrderWithItemsRow[])
+          .filter(isVisibleDashboardOrder)
+          .map(mapJoinedOrderRow);
         setOrders(mapped);
       } catch (err: unknown) {
         if (activeCanteenIdRef.current !== canteenId) return;
@@ -338,25 +375,34 @@ export function useDashboardOrders(canteenId: string | null) {
 
           if (payload.eventType === 'INSERT') {
             const newRow = payload.new as OrderRow;
+            if (!isVisibleDashboardOrder(newRow)) {
+              return;
+            }
             void fetchSingleOrderWithItems(newRow.id, canteenId);
             return;
           }
 
           if (payload.eventType === 'UPDATE') {
             const updatedRow = payload.new as OrderRow;
-            let needsItemFetch = false;
-            setOrders((prev) => {
-              const existing = prev.find((o) => o.id === updatedRow.id);
-              if (!existing) {
-                needsItemFetch = true;
-                return prev;
-              }
-              const mapped = mapOrderRow(updatedRow, existing.items);
-              return prev.map((o) => (o.id === updatedRow.id ? mapped : o));
-            });
-            if (needsItemFetch) {
-              void fetchSingleOrderWithItems(updatedRow.id, canteenId);
+            if (!isVisibleDashboardOrder(updatedRow)) {
+              setOrders((prev) => prev.filter((o) => o.id !== updatedRow.id));
+              return;
             }
+
+            const alreadyInQueue = ordersRef.current.some(
+              (o) => o.id === updatedRow.id
+            );
+            if (!alreadyInQueue) {
+              // Order transitioned from hidden (e.g. PAYMENT_PENDING) into visible (PLACED + CAPTURED)
+              void fetchSingleOrderWithItems(updatedRow.id, canteenId);
+              return;
+            }
+
+            setOrders((prev) =>
+              prev.map((o) =>
+                o.id === updatedRow.id ? mapOrderRow(updatedRow, o.items) : o
+              )
+            );
             return;
           }
 
@@ -396,8 +442,10 @@ export function useDashboardOrders(canteenId: string | null) {
     let ready = 0;
     let completed = 0;
     let cancelledRejected = 0;
-    let collectedRevenuePaise = 0;
+    let onlineRevenuePaise = 0;
+    let collectedCounterRevenuePaise = 0;
     let pendingCollectionPaise = 0;
+    let refundedPaise = 0;
 
     for (const order of orders) {
       if (getIstDateKey(order.createdAt) === todayKey) {
@@ -424,14 +472,27 @@ export function useDashboardOrders(canteenId: string | null) {
           break;
       }
 
-      if (order.paymentStatus === 'COLLECTED_AT_COUNTER') {
-        collectedRevenuePaise += order.totalPaise;
+      if (
+        order.paymentMethod === 'RAZORPAY' &&
+        order.paymentStatus === 'CAPTURED'
+      ) {
+        onlineRevenuePaise += order.totalPaise;
       } else if (
+        order.paymentMethod === 'PAY_AT_COUNTER' &&
+        order.paymentStatus === 'COLLECTED_AT_COUNTER'
+      ) {
+        collectedCounterRevenuePaise += order.totalPaise;
+      } else if (
+        order.paymentMethod === 'PAY_AT_COUNTER' &&
         order.paymentStatus === 'PENDING' &&
         order.status !== 'CANCELLED' &&
         order.status !== 'REJECTED'
       ) {
         pendingCollectionPaise += order.totalPaise;
+      }
+
+      if (order.paymentStatus === 'REFUNDED') {
+        refundedPaise += order.totalPaise;
       }
     }
 
@@ -444,8 +505,10 @@ export function useDashboardOrders(canteenId: string | null) {
       completed,
       cancelledRejected,
       activeQueue: placed + preparing + ready,
-      collectedRevenuePaise,
+      onlineRevenuePaise,
+      collectedCounterRevenuePaise,
       pendingCollectionPaise,
+      refundedPaise,
     };
   }, [orders]);
 
@@ -469,6 +532,43 @@ export function useDashboardOrders(canteenId: string | null) {
         return false;
       }
 
+      if (target.status === 'PAYMENT_PENDING') {
+        setFeedback({
+          kind: 'error',
+          message:
+            'Unpaid checkout attempts cannot be modified by kitchen staff.',
+        });
+        return false;
+      }
+
+      if (targetStatus !== 'REJECTED' && targetStatus !== 'CANCELLED') {
+        const advanceGuard = canStaffAdvanceOrder(
+          target.status,
+          target.paymentMethod,
+          target.paymentStatus
+        );
+        if (!advanceGuard.ok) {
+          setFeedback({
+            kind: 'error',
+            message:
+              advanceGuard.reason ??
+              `Cannot advance token ${target.pickupToken} while payment is unverified.`,
+          });
+          return false;
+        }
+      }
+
+      if (
+        options?.markPaymentCollected &&
+        target.paymentMethod !== 'PAY_AT_COUNTER'
+      ) {
+        setFeedback({
+          kind: 'error',
+          message: `Token ${target.pickupToken} is an online Razorpay order and cannot be marked as cash collected.`,
+        });
+        return false;
+      }
+
       const trimmedReason = options?.reason?.trim() ?? '';
       if (targetStatus === 'REJECTED' && !trimmedReason) {
         setFeedback({
@@ -481,7 +581,9 @@ export function useDashboardOrders(canteenId: string | null) {
       setOrderBusy(orderId, true);
       try {
         const client = requireBusinessSupabaseClient();
-        const markPaymentCollected = Boolean(options?.markPaymentCollected);
+        const markPaymentCollected =
+          target.paymentMethod === 'PAY_AT_COUNTER' &&
+          Boolean(options?.markPaymentCollected);
 
         const { data, error } = await client.rpc('transition_order_status', {
           p_order_id: orderId,
@@ -539,6 +641,21 @@ export function useDashboardOrders(canteenId: string | null) {
         return false;
       }
 
+      const advanceGuard = canStaffAdvanceOrder(
+        target.status,
+        target.paymentMethod,
+        target.paymentStatus
+      );
+      if (!advanceGuard.ok) {
+        setFeedback({
+          kind: 'error',
+          message:
+            advanceGuard.reason ??
+            `Cannot advance token ${target.pickupToken} until payment is verified.`,
+        });
+        return false;
+      }
+
       const nextStatus = ORDER_NEXT_STATUS[target.status];
       if (!nextStatus) {
         setFeedback({
@@ -565,6 +682,22 @@ export function useDashboardOrders(canteenId: string | null) {
       const target = orders.find((o) => o.id === orderId);
       if (!target) {
         setFeedback({ kind: 'error', message: 'Order not found.' });
+        return false;
+      }
+
+      if (target.paymentMethod !== 'PAY_AT_COUNTER') {
+        setFeedback({
+          kind: 'error',
+          message: `Token ${target.pickupToken} is an online Razorpay order — counter cash collection is not allowed.`,
+        });
+        return false;
+      }
+
+      if (target.paymentStatus === 'COLLECTED_AT_COUNTER') {
+        setFeedback({
+          kind: 'error',
+          message: `Counter payment for token ${target.pickupToken} has already been collected.`,
+        });
         return false;
       }
 

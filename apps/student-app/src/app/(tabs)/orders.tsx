@@ -2,6 +2,7 @@ import {
   formatPaiseToInr,
   isTerminalOrderStatus,
   ORDER_STATUS_META,
+  PAYMENT_STATUS_META,
   type CanonicalOrderStatus,
 } from '@quickbite/shared';
 import { router } from 'expo-router';
@@ -28,10 +29,15 @@ interface StatusPillStyle {
 }
 
 const STATUS_PILL_STYLES: Record<CanonicalOrderStatus, StatusPillStyle> = {
+  PAYMENT_PENDING: {
+    bg: '#FEF3C7',
+    text: '#92400E',
+    border: '#FCD34D',
+  },
   PLACED: {
-    bg: ColorTokens.brand.primary,
-    text: ColorTokens.brand.accent,
-    border: ColorTokens.brand.primary,
+    bg: '#FFE8E6',
+    text: '#A61E1E',
+    border: '#FFC7C2',
   },
   ACCEPTED: {
     bg: '#E0F2FE',
@@ -44,9 +50,9 @@ const STATUS_PILL_STYLES: Record<CanonicalOrderStatus, StatusPillStyle> = {
     border: '#FCD34D',
   },
   READY_FOR_PICKUP: {
-    bg: ColorTokens.brand.accent,
-    text: ColorTokens.brand.primary,
-    border: ColorTokens.brand.primary,
+    bg: ColorTokens.brand.primary,
+    text: '#FAF9F4',
+    border: ColorTokens.brand.primaryDark,
   },
   COMPLETED: {
     bg: '#D1FAE5',
@@ -78,11 +84,8 @@ function OrderCard({ order }: { order: PlacedOrder }) {
         : undefined;
 
   const paymentShortLabel =
-    order.paymentStatus === 'COLLECTED_AT_COUNTER'
-      ? 'Paid at Counter'
-      : order.paymentStatus === 'CANCELLED'
-        ? 'Payment Cancelled'
-        : 'Pay at Counter';
+    PAYMENT_STATUS_META[order.paymentStatus]?.shortLabel ??
+    (order.paymentMethod === 'RAZORPAY' ? 'Razorpay' : 'Pay at Counter');
 
   return (
     <Pressable
@@ -219,7 +222,7 @@ export default function OrdersScreen() {
               accessibilityRole="button"
               accessibilityLabel="Refresh orders">
               {isOrdersLoading ? (
-                <ActivityIndicator size="small" color={ColorTokens.brand.accent} />
+                <ActivityIndicator size="small" color="#FAF9F4" />
               ) : (
                 <Text style={styles.headerRefreshText}>Refresh</Text>
               )}
@@ -378,15 +381,15 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   headerRefreshBtn: {
-    backgroundColor: 'rgba(185, 245, 208, 0.16)',
+    backgroundColor: 'rgba(166, 30, 30, 0.72)',
     borderWidth: 1,
-    borderColor: 'rgba(185, 245, 208, 0.3)',
+    borderColor: 'rgba(255, 232, 230, 0.35)',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: Radii.pill,
   },
   headerRefreshText: {
-    color: ColorTokens.brand.accent,
+    color: '#FAF9F4',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -423,7 +426,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   headerSub: {
-    color: ColorTokens.brand.accent,
+    color: 'rgba(250, 249, 244, 0.92)',
     fontSize: 13,
     fontWeight: '600',
     marginTop: 2,
@@ -490,7 +493,7 @@ const styles = StyleSheet.create({
     borderRadius: Radii.pill,
   },
   countBadgeText: {
-    color: ColorTokens.brand.accent,
+    color: '#FAF9F4',
     fontSize: 11.5,
     fontWeight: '800',
   },

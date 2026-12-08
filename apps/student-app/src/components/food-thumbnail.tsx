@@ -24,10 +24,10 @@ const FALLBACK_BG: Record<FoodVisualVariant, string> = {
   poha: '#F5EBC4',
   'masala-dosa': '#EFE0C9',
   samosa: '#F1DEC6',
-  thali: '#E6ECE6',
+  thali: '#F4F1EC',
   chai: '#EDE0D4',
   coffee: '#E8DDD4',
-  sandwich: '#E7EFE3',
+  sandwich: '#F4F1EC',
   'dessert-placeholder': '#F3E5D8',
 };
 
@@ -133,7 +133,7 @@ export const CanteenBanner = memo(function CanteenBanner({
         </View>
       )}
 
-      {/* Subtle bottom scrim so transition into the Deep Teal card footer feels seamless */}
+      {/* Subtle bottom scrim so transition into the Charcoal card footer feels seamless */}
       <View style={styles.bottomScrim} pointerEvents="none" />
 
       {showBadge && subtitle ? (
@@ -182,7 +182,7 @@ const styles = StyleSheet.create({
   },
   banner: {
     width: '100%',
-    backgroundColor: '#0E2F2E',
+    backgroundColor: '#1E1B1A',
     overflow: 'hidden',
     position: 'relative',
     justifyContent: 'flex-end',
@@ -191,7 +191,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#133C3A',
+    backgroundColor: '#A61E1E',
   },
   bottomScrim: {
     position: 'absolute',
@@ -199,18 +199,18 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     height: 44,
-    backgroundColor: 'rgba(7, 59, 58, 0.32)',
+    backgroundColor: 'rgba(30, 27, 26, 0.36)',
   },
   bannerPill: {
     position: 'absolute',
     top: 12,
     right: 12,
-    backgroundColor: 'rgba(7, 59, 58, 0.84)',
+    backgroundColor: 'rgba(30, 27, 26, 0.84)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: 'rgba(185, 245, 208, 0.3)',
+    borderColor: 'rgba(255, 232, 230, 0.3)',
   },
   bannerPillText: {
     color: '#FAF9F4',

@@ -94,7 +94,7 @@ interface AppIconProps {
   style?: StyleProp<ViewStyle>;
 }
 
-export function AppIcon({ name, size = 20, color = '#202726', style }: AppIconProps) {
+export function AppIcon({ name, size = 20, color = '#1E1B1A', style }: AppIconProps) {
   return (
     <SymbolView
       name={ICON_MAP[name]}

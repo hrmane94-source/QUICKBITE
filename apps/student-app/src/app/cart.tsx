@@ -592,7 +592,7 @@ const styles = StyleSheet.create({
   },
   billDivider: {
     height: 1,
-    backgroundColor: 'rgba(7, 59, 58, 0.14)',
+    backgroundColor: 'rgba(217, 43, 36, 0.16)',
     marginVertical: 2,
   },
   totalLabel: {

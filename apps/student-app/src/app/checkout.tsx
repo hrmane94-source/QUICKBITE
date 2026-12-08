@@ -13,8 +13,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ColorTokens, Radii } from '@/constants/theme';
+import { openRazorpayNativeCheckout } from '@/services/razorpay-service';
 import { useAuth } from '@/state/auth-context';
 import { useCart } from '@/state/cart-context';
+
+type CheckoutPhase =
+  | 'idle'
+  | 'creating_order'
+  | 'checkout_open'
+  | 'verifying'
+  | 'authorized_pending'
+  | 'failed'
+  | 'cancelled';
 
 function createCheckoutIdempotencyKey(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
@@ -39,11 +49,19 @@ export default function CheckoutScreen() {
     totalPaise,
     isLiveCatalog,
     validateCartForCheckout,
-    placeOrder,
+    startRazorpayCheckout,
+    verifyRazorpayPayment,
+    syncPaymentStatus,
   } = useCart();
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [phase, setPhase] = useState<CheckoutPhase>('idle');
+  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [pendingOrder, setPendingOrder] = useState<{
+    orderId: string;
+    orderNumber: string;
+    razorpayOrderId?: string;
+  } | null>(null);
+
   const submittingRef = useRef(false);
   const idempotencyKeyRef = useRef<string>(createCheckoutIdempotencyKey());
   const cartSignature = `${cartCanteen?.id ?? 'none'}:${cartItems
@@ -55,59 +73,205 @@ export default function CheckoutScreen() {
     if (lastSignatureRef.current !== cartSignature) {
       lastSignatureRef.current = cartSignature;
       idempotencyKeyRef.current = createCheckoutIdempotencyKey();
+      setPendingOrder(null);
+      setPhase('idle');
+      setFeedbackMessage(null);
     }
   }, [cartSignature]);
 
   const validation = validateCartForCheckout();
   const isCartBlocked = cartItems.length === 0 || !cartCanteen || !validation.ok;
+  const isBusy =
+    phase === 'creating_order' ||
+    phase === 'checkout_open' ||
+    phase === 'verifying';
 
-  const handlePlaceOrder = async () => {
-    if (submittingRef.current || isSubmitting) return;
+  const runRazorpayFlow = async (forceNewAttempt = false) => {
+    if (submittingRef.current || isBusy) return;
 
-    const currentValidation = validateCartForCheckout();
-    if (!currentValidation.ok) {
-      setSubmitError(currentValidation.reason);
+    if (!isAuthenticated) {
+      setPhase('failed');
+      setFeedbackMessage(
+        'Please sign in with your QuickBite student account before paying online.'
+      );
       return;
     }
 
-    setSubmitError(null);
+    const currentValidation = validateCartForCheckout();
+    if (!currentValidation.ok || !cartCanteen) {
+      setPhase('failed');
+      setFeedbackMessage(
+        currentValidation.ok
+          ? 'Selected canteen is unavailable.'
+          : currentValidation.reason
+      );
+      return;
+    }
+
     submittingRef.current = true;
-    setIsSubmitting(true);
+    setPhase('creating_order');
+    setFeedbackMessage(null);
 
     try {
-      const result = await placeOrder(
-        'PAY_AT_COUNTER',
-        idempotencyKeyRef.current
+      const created = await startRazorpayCheckout({
+        idempotencyKey: pendingOrder ? undefined : idempotencyKeyRef.current,
+        retryOrderId: pendingOrder?.orderId,
+        forceNewAttempt,
+      });
+
+      if (!created.ok) {
+        submittingRef.current = false;
+        setPhase('failed');
+        setFeedbackMessage(created.message);
+        return;
+      }
+
+      setPendingOrder({
+        orderId: created.orderId,
+        orderNumber: created.orderNumber,
+        razorpayOrderId: created.razorpayOrderId,
+      });
+
+      if (created.alreadyCaptured) {
+        idempotencyKeyRef.current = createCheckoutIdempotencyKey();
+        submittingRef.current = false;
+        router.replace({
+          pathname: '/order-confirmation',
+          params: { orderId: created.orderId },
+        });
+        return;
+      }
+
+      if (created.alreadyAuthorized) {
+        submittingRef.current = false;
+        setPhase('authorized_pending');
+        setFeedbackMessage(
+          'Your payment is authorized and awaiting final bank capture confirmation.'
+        );
+        return;
+      }
+
+      setPhase('checkout_open');
+
+      const checkoutRes = await openRazorpayNativeCheckout({
+        razorpayKeyId: created.razorpayKeyId,
+        razorpayOrderId: created.razorpayOrderId,
+        amountPaise: created.amountPaise,
+        orderNumber: created.orderNumber,
+        canteenName: created.canteenName || cartCanteen.name,
+        prefill: created.prefill,
+      });
+
+      if (!checkoutRes.ok) {
+        // Reconcile once with backend in case webhook or capture finished during dismissal
+        const recon = await syncPaymentStatus(created.orderId);
+        if (
+          recon.ok &&
+          String(recon.order.payment_status ?? '') === 'CAPTURED'
+        ) {
+          idempotencyKeyRef.current = createCheckoutIdempotencyKey();
+          submittingRef.current = false;
+          router.replace({
+            pathname: '/order-confirmation',
+            params: { orderId: created.orderId },
+          });
+          return;
+        }
+
+        submittingRef.current = false;
+        setPhase(checkoutRes.cancelled ? 'cancelled' : 'failed');
+        setFeedbackMessage(checkoutRes.message);
+        return;
+      }
+
+      setPhase('verifying');
+
+      const verifyRes = await verifyRazorpayPayment({
+        orderId: created.orderId,
+        razorpayOrderId: checkoutRes.razorpayOrderId,
+        razorpayPaymentId: checkoutRes.razorpayPaymentId,
+        razorpaySignature: checkoutRes.razorpaySignature,
+      });
+
+      if (!verifyRes.ok) {
+        submittingRef.current = false;
+        setPhase('failed');
+        setFeedbackMessage(verifyRes.message);
+        return;
+      }
+
+      if (verifyRes.captured) {
+        idempotencyKeyRef.current = createCheckoutIdempotencyKey();
+        submittingRef.current = false;
+        router.replace({
+          pathname: '/order-confirmation',
+          params: { orderId: created.orderId },
+        });
+        return;
+      }
+
+      submittingRef.current = false;
+      setPhase('authorized_pending');
+      setFeedbackMessage(
+        verifyRes.message ||
+          'Payment authorized. Waiting for final capture confirmation.'
       );
-      if (result.ok) {
+    } catch (err) {
+      submittingRef.current = false;
+      setPhase('failed');
+      setFeedbackMessage(
+        err instanceof Error
+          ? err.message
+          : 'Unable to complete online payment. Please try again.'
+      );
+    }
+  };
+
+  const handleCheckStatus = async () => {
+    if (!pendingOrder || isBusy) return;
+    submittingRef.current = true;
+    setPhase('verifying');
+    setFeedbackMessage(null);
+    try {
+      const statusRes = await syncPaymentStatus(pendingOrder.orderId);
+      if (!statusRes.ok) {
+        setPhase('failed');
+        setFeedbackMessage(statusRes.message);
+        return;
+      }
+      const payStatus = String(statusRes.order.payment_status ?? '');
+      if (payStatus === 'CAPTURED') {
         idempotencyKeyRef.current = createCheckoutIdempotencyKey();
         router.replace({
           pathname: '/order-confirmation',
-          params: { orderId: result.order.id },
+          params: { orderId: pendingOrder.orderId },
         });
-      } else {
-        submittingRef.current = false;
-        setIsSubmitting(false);
-        setSubmitError(result.reason);
+        return;
       }
-    } catch (err) {
-      submittingRef.current = false;
-      setIsSubmitting(false);
-      setSubmitError(
-        err instanceof Error
-          ? err.message
-          : 'Could not place your order. Please try again.'
+      if (payStatus === 'AUTHORIZED') {
+        setPhase('authorized_pending');
+        setFeedbackMessage(
+          'Payment is still authorized and awaiting capture from Razorpay.'
+        );
+        return;
+      }
+      setPhase('failed');
+      setFeedbackMessage(
+        payStatus === 'FAILED'
+          ? 'Gateway reported payment failed. You can safely retry below.'
+          : 'No captured payment recorded yet for this order. Tap Retry Payment to continue.'
       );
+    } finally {
+      submittingRef.current = false;
     }
   };
 
   return (
     <View style={[styles.screen, { paddingTop: Math.max(insets.top + 8, 18) }]}>
-      {/* Top Bar */}
       <View style={styles.topBar}>
         <Pressable
           onPress={() => router.back()}
-          disabled={isSubmitting}
+          disabled={isBusy}
           style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
           accessibilityRole="button"
           accessibilityLabel="Go back to cart">
@@ -122,7 +286,7 @@ export default function CheckoutScreen() {
               styles.samplePillText,
               isLiveCatalog && styles.livePillText,
             ]}>
-            {isLiveCatalog ? 'Pay at Counter' : 'Dev Preview'}
+            Razorpay Online
           </Text>
         </View>
       </View>
@@ -138,7 +302,7 @@ export default function CheckoutScreen() {
               name={cartItems.length > 0 ? 'error' : 'bag'}
               size={28}
               color={
-                cartItems.length > 0 ? '#991B1B' : ColorTokens.brand.primary
+                cartItems.length > 0 ? '#B91C1C' : ColorTokens.brand.primary
               }
             />
           </View>
@@ -149,7 +313,7 @@ export default function CheckoutScreen() {
           </Text>
           <Text style={styles.emptySub}>
             {validation.ok
-              ? 'Add at least one item from a campus canteen before placing an order.'
+              ? 'Add at least one item from a campus canteen before paying.'
               : validation.reason}
           </Text>
           <Pressable
@@ -172,47 +336,105 @@ export default function CheckoutScreen() {
             showsVerticalScrollIndicator={false}>
             {!isAuthenticated ? (
               <View style={styles.authPromptBanner}>
-                <AppIcon name="lock" size={16} color={ColorTokens.brand.primary} />
+                <AppIcon name="lock" size={16} color={ColorTokens.brand.primaryDark} />
                 <View style={styles.authPromptTextWrap}>
                   <Text style={styles.authPromptTitle}>
-                    {isLiveCatalog
-                      ? 'Sign in required to place live orders'
-                      : 'Developer preview mode'}
+                    Sign in required for online payment
                   </Text>
                   <Text style={styles.authPromptSub}>
-                    {isLiveCatalog
-                      ? 'Your cart is saved on this device. Sign in to send this order to the canteen kitchen.'
-                      : 'Supabase env is not configured; dev mode allows offline preview orders.'}
+                    Your cart is saved on this device. Sign in to verify pricing and pay via Razorpay.
                   </Text>
                 </View>
-                {isLiveCatalog ? (
-                  <Pressable
-                    onPress={() => router.push('/(auth)/login' as Href)}
-                    style={({ pressed }) => [
-                      styles.signInMiniBtn,
-                      pressed && styles.pressed,
-                    ]}>
-                    <Text style={styles.signInMiniBtnText}>Sign In</Text>
-                  </Pressable>
-                ) : null}
+                <Pressable
+                  onPress={() => router.push('/(auth)/login' as Href)}
+                  style={({ pressed }) => [
+                    styles.signInMiniBtn,
+                    pressed && styles.pressed,
+                  ]}>
+                  <Text style={styles.signInMiniBtnText}>Sign In</Text>
+                </Pressable>
               </View>
             ) : (
-              <View style={styles.prototypeNotice}>
-                <AppIcon name="verifiedUser" size={16} color={ColorTokens.brand.primary} />
-                <Text style={styles.prototypeNoticeText}>
-                  Live canteen order • Server-verified prices & instant pickup token
+              <View style={styles.verifiedNotice}>
+                <AppIcon
+                  name="verifiedUser"
+                  size={16}
+                  color={ColorTokens.brand.primaryDark}
+                />
+                <Text style={styles.verifiedNoticeText}>
+                  Server-verified INR pricing • Order enters kitchen queue only after payment capture
                 </Text>
               </View>
             )}
 
-            {submitError ? (
-              <View style={styles.errorBanner} accessibilityRole="alert">
-                <AppIcon name="error" size={16} color="#991B1B" />
-                <Text style={styles.errorBannerText}>{submitError}</Text>
+            {phase === 'verifying' || phase === 'creating_order' || phase === 'checkout_open' ? (
+              <View style={styles.processingBanner} accessibilityRole="progressbar">
+                <ActivityIndicator size="small" color={ColorTokens.brand.primary} />
+                <Text style={styles.processingBannerText}>
+                  {phase === 'creating_order'
+                    ? 'Calculating verified total & creating Razorpay order...'
+                    : phase === 'checkout_open'
+                      ? 'Razorpay checkout open — complete payment in the payment sheet...'
+                      : 'Verifying Razorpay signature with QuickBite backend...'}
+                </Text>
               </View>
             ) : null}
 
-            {/* Pickup Information */}
+            {feedbackMessage && (phase === 'failed' || phase === 'cancelled' || phase === 'authorized_pending') ? (
+              <View
+                style={[
+                  styles.errorBanner,
+                  phase === 'cancelled' && styles.warningBanner,
+                  phase === 'authorized_pending' && styles.warningBanner,
+                ]}
+                accessibilityRole="alert">
+                <AppIcon
+                  name={phase === 'authorized_pending' ? 'clock' : 'error'}
+                  size={16}
+                  color={phase === 'failed' ? '#B91C1C' : '#92400E'}
+                />
+                <View style={styles.feedbackBody}>
+                  <Text
+                    style={[
+                      styles.errorBannerText,
+                      phase !== 'failed' && styles.warningBannerText,
+                    ]}>
+                    {feedbackMessage}
+                  </Text>
+                  {pendingOrder ? (
+                    <View style={styles.recoveryActionsRow}>
+                      <Pressable
+                        onPress={() => void handleCheckStatus()}
+                        style={({ pressed }) => [
+                          styles.recoveryChipBtn,
+                          pressed && styles.pressed,
+                        ]}>
+                        <Text style={styles.recoveryChipText}>
+                          Check Payment Status
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          router.push({
+                            pathname: '/order-tracking',
+                            params: { orderId: pendingOrder.orderId },
+                          })
+                        }
+                        style={({ pressed }) => [
+                          styles.recoveryChipBtn,
+                          pressed && styles.pressed,
+                        ]}>
+                        <Text style={styles.recoveryChipText}>
+                          View Pending Order ({pendingOrder.orderNumber})
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+            ) : null}
+
+            {/* Pickup Details */}
             <View style={styles.sectionCard}>
               <View style={styles.sectionHeaderRow}>
                 <View style={styles.sectionIconBox}>
@@ -230,15 +452,11 @@ export default function CheckoutScreen() {
               </View>
 
               <View style={styles.pickupEstimatePill}>
-                <AppIcon name="clock" size={14} color={ColorTokens.brand.primary} />
+                <AppIcon name="clock" size={14} color={ColorTokens.brand.primaryDark} />
                 <Text style={styles.pickupEstimateText}>
-                  Est. preparation: ~{cartCanteen.estimatedPickupMinutes} min
+                  Est. preparation: ~{cartCanteen.estimatedPickupMinutes} min after payment capture
                 </Text>
               </View>
-
-              <Text style={styles.pickupExplain}>
-                You will receive a digital pickup token immediately after placing your order. Show the token at the canteen counter once your order is ready.
-              </Text>
             </View>
 
             {/* Order Summary */}
@@ -290,7 +508,7 @@ export default function CheckoutScreen() {
                 </View>
                 <View style={styles.totalsDivider} />
                 <View style={styles.totalRow}>
-                  <Text style={styles.finalLabel}>Total payable</Text>
+                  <Text style={styles.finalLabel}>Total payable (INR)</Text>
                   <Text style={styles.finalValue}>
                     {formatPaiseToInr(totalPaise)}
                   </Text>
@@ -298,7 +516,7 @@ export default function CheckoutScreen() {
               </View>
             </View>
 
-            {/* Payment Method */}
+            {/* Payment Method (Online Razorpay Only for ADCET Pilot) */}
             <View style={styles.sectionCard}>
               <View style={styles.sectionHeaderRow}>
                 <View style={styles.sectionIconBox}>
@@ -315,13 +533,13 @@ export default function CheckoutScreen() {
                   <AppIcon name="payments" size={20} color={ColorTokens.brand.primary} />
                   <View style={styles.paymentTextWrap}>
                     <View style={styles.paymentTitleRow}>
-                      <Text style={styles.paymentTitle}>Pay at Counter</Text>
+                      <Text style={styles.paymentTitle}>Pay Online (Razorpay)</Text>
                       <View style={styles.activeMethodBadge}>
-                        <Text style={styles.activeMethodBadgeText}>Pilot Active</Text>
+                        <Text style={styles.activeMethodBadgeText}>Pilot Required</Text>
                       </View>
                     </View>
                     <Text style={styles.paymentSub}>
-                      Pay directly by cash or UPI QR when collecting your order at the canteen counter.
+                      Pay via UPI, cards, or netbanking in Razorpay Test Mode. Verified orders start preparing right away.
                     </Text>
                   </View>
                 </View>
@@ -330,61 +548,62 @@ export default function CheckoutScreen() {
                 </View>
               </View>
 
-              <Pressable
-                disabled
-                style={[styles.paymentOption, styles.paymentOptionDisabled]}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: false, disabled: true }}
-                accessibilityLabel="Online UPI coming soon, disabled for pilot">
+              <View style={[styles.paymentOption, styles.paymentOptionDisabled]}>
                 <View style={styles.paymentOptionLeft}>
-                  <AppIcon name="wallet" size={20} color={ColorTokens.text.muted} />
+                  <AppIcon name="lock" size={18} color={ColorTokens.text.muted} />
                   <View style={styles.paymentTextWrap}>
-                    <View style={styles.paymentTitleRow}>
-                      <Text style={styles.paymentTitleDisabled}>
-                        Online UPI (Coming Soon — Pay at Counter for Pilot)
-                      </Text>
-                    </View>
+                    <Text style={styles.paymentTitleDisabled}>
+                      Pay at Counter — Disabled for Pilot
+                    </Text>
                     <Text style={styles.paymentSub}>
-                      In-app UPI gateway is disabled for the campus pilot. Use Pay at Counter above.
+                      Cash on counter is turned off for ADCET pilot orders. Only online Razorpay payments are accepted.
                     </Text>
                   </View>
                 </View>
-                <View style={styles.radioOuter} />
-              </Pressable>
+              </View>
             </View>
           </ScrollView>
 
-          {/* Bottom Confirmation Bar */}
           <View
             style={[
               styles.bottomFooter,
               { paddingBottom: Math.max(insets.bottom + 14, 22) },
             ]}>
             <View style={styles.amountBar}>
-              <Text style={styles.amountBarLabel}>Due at counter</Text>
+              <Text style={styles.amountBarLabel}>Payable via Razorpay</Text>
               <Text style={styles.amountBarValue}>
                 {formatPaiseToInr(totalPaise)}
               </Text>
             </View>
 
             <Pressable
-              onPress={() => void handlePlaceOrder()}
-              disabled={isSubmitting}
+              onPress={() => void runRazorpayFlow(phase === 'failed')}
+              disabled={isBusy}
               style={({ pressed }) => [
                 styles.primaryBtn,
-                isSubmitting && styles.primaryBtnDisabled,
-                pressed && !isSubmitting && styles.pressed,
+                isBusy && styles.primaryBtnDisabled,
+                pressed && !isBusy && styles.pressed,
               ]}
               accessibilityRole="button"
-              accessibilityState={{ disabled: isSubmitting }}
-              accessibilityLabel={`Place order for ${formatPaiseToInr(totalPaise)}`}>
-              {isSubmitting ? (
+              accessibilityState={{ disabled: isBusy }}
+              accessibilityLabel={`Pay ${formatPaiseToInr(totalPaise)} online with Razorpay`}>
+              {isBusy ? (
                 <View style={styles.loadingRow}>
                   <ActivityIndicator size="small" color="#FAF9F4" />
-                  <Text style={styles.primaryBtnText}>Placing order...</Text>
+                  <Text style={styles.primaryBtnText}>
+                    {phase === 'creating_order'
+                      ? 'Creating order...'
+                      : phase === 'checkout_open'
+                        ? 'Opening Razorpay...'
+                        : 'Verifying payment...'}
+                  </Text>
                 </View>
               ) : (
-                <Text style={styles.primaryBtnText}>Place Order</Text>
+                <Text style={styles.primaryBtnText}>
+                  {pendingOrder && (phase === 'failed' || phase === 'cancelled')
+                    ? `Retry Payment • ${formatPaiseToInr(totalPaise)}`
+                    : `Pay Online • ${formatPaiseToInr(totalPaise)}`}
+                </Text>
               )}
             </Pressable>
           </View>
@@ -428,7 +647,7 @@ const styles = StyleSheet.create({
   },
   livePill: {
     backgroundColor: ColorTokens.brand.accentSoft,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
   },
   samplePillText: {
     color: ColorTokens.text.secondary,
@@ -436,7 +655,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   livePillText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontWeight: '700',
   },
   scroll: {
@@ -447,7 +666,7 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
     gap: 14,
   },
-  prototypeNotice: {
+  verifiedNotice: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -456,11 +675,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
   },
-  prototypeNoticeText: {
+  verifiedNoticeText: {
     flex: 1,
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 16.5,
+  },
+  processingBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: ColorTokens.brand.accentSoft,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: ColorTokens.brand.accentBorder,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  processingBannerText: {
+    flex: 1,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 12.5,
     fontWeight: '700',
   },
@@ -479,12 +716,12 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   authPromptTitle: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 13,
     fontWeight: '800',
   },
   authPromptSub: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 12,
     lineHeight: 17,
   },
@@ -501,19 +738,48 @@ const styles = StyleSheet.create({
   },
   errorBanner: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 8,
     backgroundColor: '#FEE2E2',
     borderRadius: Radii.md,
     borderWidth: 1,
     borderColor: '#FCA5A5',
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 11,
+  },
+  warningBanner: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#FDE68A',
+  },
+  feedbackBody: {
+    flex: 1,
+    gap: 8,
   },
   errorBannerText: {
-    flex: 1,
     color: '#991B1B',
     fontSize: 12.5,
+    fontWeight: '700',
+    lineHeight: 17,
+  },
+  warningBannerText: {
+    color: '#92400E',
+  },
+  recoveryActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  recoveryChipBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E6E1DC',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+  },
+  recoveryChipText: {
+    color: ColorTokens.brand.textPrimary,
+    fontSize: 11.5,
     fontWeight: '700',
   },
   sectionCard: {
@@ -568,14 +834,9 @@ const styles = StyleSheet.create({
     borderRadius: Radii.pill,
   },
   pickupEstimateText: {
-    color: ColorTokens.brand.primary,
-    fontSize: 12.5,
+    color: ColorTokens.brand.primaryDark,
+    fontSize: 12,
     fontWeight: '700',
-  },
-  pickupExplain: {
-    color: ColorTokens.text.secondary,
-    fontSize: 12.5,
-    lineHeight: 18,
   },
   itemsGroup: {
     marginTop: 2,
@@ -622,18 +883,18 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   totalLabel: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 13.5,
     fontWeight: '600',
   },
   totalValue: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 14,
     fontWeight: '700',
   },
   totalsDivider: {
     height: 1,
-    backgroundColor: 'rgba(7, 59, 58, 0.14)',
+    backgroundColor: 'rgba(217, 43, 36, 0.16)',
     marginVertical: 2,
   },
   finalLabel: {
@@ -642,7 +903,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   finalValue: {
-    color: ColorTokens.brand.textPrimary,
+    color: ColorTokens.brand.primary,
     fontSize: 17,
     fontWeight: '800',
   },
@@ -663,7 +924,7 @@ const styles = StyleSheet.create({
   },
   paymentOptionDisabled: {
     backgroundColor: ColorTokens.surface.cardElevated,
-    opacity: 0.7,
+    opacity: 0.72,
   },
   paymentOptionLeft: {
     flexDirection: 'row',
@@ -699,7 +960,7 @@ const styles = StyleSheet.create({
     borderRadius: Radii.pill,
   },
   activeMethodBadgeText: {
-    color: ColorTokens.brand.accent,
+    color: '#FAF9F4',
     fontSize: 10.5,
     fontWeight: '800',
   },

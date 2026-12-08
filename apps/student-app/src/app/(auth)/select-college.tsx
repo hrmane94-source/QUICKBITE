@@ -150,7 +150,10 @@ export default function SelectCollegeScreen() {
             />
             <Text style={styles.noticeText}>
               {isLiveCatalog
-                ? `${campuses.filter((c) => c.isActive).length} active Maharashtra campuses available`
+                ? (() => {
+                    const count = campuses.filter((c) => c.isActive).length;
+                    return `${count} active Maharashtra campus${count === 1 ? '' : 'es'} available`;
+                  })()
                 : 'Developer preview campus list'}
             </Text>
           </View>
@@ -278,13 +281,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     backgroundColor: ColorTokens.brand.accentSoft,
+    borderWidth: 1,
+    borderColor: ColorTokens.brand.accentBorder,
     borderRadius: Radii.md,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
   noticeText: {
     flex: 1,
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 12.5,
     fontWeight: '600',
     lineHeight: 18,

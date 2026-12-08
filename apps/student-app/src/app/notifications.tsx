@@ -36,16 +36,16 @@ interface NotificationVisualMeta {
 const NOTIFICATION_VISUALS: Record<NotificationType, NotificationVisualMeta> = {
   ORDER_READY: {
     icon: 'checkCircle',
-    iconColor: ColorTokens.brand.primary,
-    circleBg: ColorTokens.brand.accent,
-    circleBorder: '#8BE2AE',
+    iconColor: '#15803D',
+    circleBg: '#D1FAE5',
+    circleBorder: '#86EFAC',
     typeLabel: 'Ready for Pickup',
   },
   ORDER_PREPARING: {
     icon: 'clock',
-    iconColor: ColorTokens.brand.primary,
-    circleBg: '#E6F0EF',
-    circleBorder: '#B9D6D3',
+    iconColor: '#D92B24',
+    circleBg: '#FFE8E6',
+    circleBorder: '#FFC7C2',
     typeLabel: 'Preparing',
   },
   ORDER_ACCEPTED: {
@@ -57,9 +57,9 @@ const NOTIFICATION_VISUALS: Record<NotificationType, NotificationVisualMeta> = {
   },
   ORDER_PLACED: {
     icon: 'bag',
-    iconColor: ColorTokens.brand.primary,
-    circleBg: ColorTokens.brand.accentSoft,
-    circleBorder: ColorTokens.brand.accent,
+    iconColor: '#D92B24',
+    circleBg: '#FFE8E6',
+    circleBorder: '#FFC7C2',
     typeLabel: 'Order Placed',
   },
   ORDER_COMPLETED: {
@@ -446,7 +446,7 @@ export default function NotificationsScreen() {
     <View style={styles.screen}>
       <StatusBar style="light" />
 
-      {/* Curved Deep Teal Header */}
+      {/* Curved Flame-Red Header */}
       <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 18) }]}>
         <View style={styles.decorCircle} pointerEvents="none" />
 
@@ -863,7 +863,7 @@ const styles = StyleSheet.create({
     width: 150,
     height: 150,
     borderRadius: 75,
-    backgroundColor: 'rgba(185, 245, 208, 0.08)',
+    backgroundColor: 'rgba(255, 232, 230, 0.12)',
   },
   headerTopRow: {
     flexDirection: 'row',
@@ -891,17 +891,17 @@ const styles = StyleSheet.create({
     borderRadius: Radii.pill,
   },
   unreadCountBadgeCaughtUp: {
-    backgroundColor: 'rgba(185, 245, 208, 0.16)',
+    backgroundColor: 'rgba(166, 30, 30, 0.68)',
     borderWidth: 1,
-    borderColor: 'rgba(185, 245, 208, 0.3)',
+    borderColor: 'rgba(255, 232, 230, 0.35)',
   },
   unreadCountText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 12,
     fontWeight: '800',
   },
   unreadCountTextCaughtUp: {
-    color: ColorTokens.brand.accent,
+    color: '#FAF9F4',
   },
   headerTitle: {
     color: ColorTokens.text.inverse,
@@ -910,7 +910,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
   },
   headerSubtitle: {
-    color: ColorTokens.brand.accent,
+    color: 'rgba(250, 249, 244, 0.92)',
     fontSize: 13,
     fontWeight: '500',
     marginTop: 4,
@@ -976,7 +976,7 @@ const styles = StyleSheet.create({
   },
   preferencesPill: {
     backgroundColor: ColorTokens.brand.accentSoft,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
   },
   actionPillText: {
     color: ColorTokens.brand.primary,
@@ -1002,13 +1002,13 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: ColorTokens.brand.accentSoft,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
     borderRadius: Radii.md,
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
   feedbackBannerText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 12.5,
     fontWeight: '700',
   },
@@ -1086,8 +1086,8 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   cardUnread: {
-    backgroundColor: '#F3FCF7',
-    borderColor: '#98E6BC',
+    backgroundColor: '#FFE8E6',
+    borderColor: '#FFC7C2',
   },
   cardRead: {
     backgroundColor: ColorTokens.surface.cardLight,
@@ -1123,7 +1123,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   typeLabel: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 11.5,
     fontWeight: '700',
     textTransform: 'uppercase',
@@ -1146,7 +1146,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: ColorTokens.brand.accent,
+    backgroundColor: ColorTokens.surface.cardLight,
+    borderWidth: 1,
+    borderColor: '#FFC7C2',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: Radii.pill,
@@ -1155,10 +1157,10 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 3.5,
-    backgroundColor: ColorTokens.feedback.success,
+    backgroundColor: '#D92B24',
   },
   unreadPillText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 10.5,
     fontWeight: '800',
   },
@@ -1213,13 +1215,13 @@ const styles = StyleSheet.create({
     gap: 4,
     backgroundColor: ColorTokens.surface.cardLight,
     borderWidth: 1,
-    borderColor: '#98E6BC',
+    borderColor: '#FFC7C2',
     borderRadius: Radii.pill,
     paddingHorizontal: 9,
     paddingVertical: 4,
   },
   markSingleBtnText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 11.5,
     fontWeight: '700',
   },
@@ -1229,7 +1231,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   trackHintText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -1250,7 +1252,7 @@ const styles = StyleSheet.create({
     borderRadius: 32,
     backgroundColor: ColorTokens.brand.accentSoft,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
@@ -1318,13 +1320,13 @@ const styles = StyleSheet.create({
     gap: 7,
     backgroundColor: ColorTokens.brand.accentSoft,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
     borderRadius: Radii.pill,
     paddingHorizontal: 18,
     paddingVertical: 10,
   },
   secondaryBtnText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 13.5,
     fontWeight: '700',
   },

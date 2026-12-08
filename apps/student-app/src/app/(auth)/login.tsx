@@ -282,7 +282,7 @@ const styles = StyleSheet.create({
     backgroundColor: ColorTokens.brand.accentSoft,
     borderRadius: Radii.lg,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
     padding: 14,
   },
   noticeIcon: {
@@ -298,12 +298,12 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   noticeTitle: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 13.5,
     fontWeight: '800',
   },
   noticeDesc: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 12.5,
     lineHeight: 18,
   },
@@ -320,7 +320,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   resendBtnText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 13.5,
     fontWeight: '800',
   },

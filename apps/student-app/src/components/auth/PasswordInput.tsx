@@ -95,13 +95,13 @@ const styles = StyleSheet.create({
     backgroundColor: ColorTokens.surface.divider,
   },
   barWeak: {
-    backgroundColor: '#EF4444',
+    backgroundColor: ColorTokens.feedback.error,
   },
   barFair: {
-    backgroundColor: '#F59E0B',
+    backgroundColor: ColorTokens.feedback.warning,
   },
   barStrong: {
-    backgroundColor: '#10B981',
+    backgroundColor: ColorTokens.feedback.success,
   },
   strengthLabel: {
     color: ColorTokens.text.secondary,

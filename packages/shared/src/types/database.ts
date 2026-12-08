@@ -105,14 +105,17 @@ export type Database = {
         Row: {
           closed_notice: string | null
           college_id: string
+          counter_payments_enabled: boolean
           created_at: string
           description: string | null
           estimated_pickup_minutes: number
           id: string
           is_active: boolean
           is_open: boolean
+          is_pilot: boolean
           location_label: string
           name: string
+          online_payments_enabled: boolean
           operating_hours: string | null
           tagline: string
           token_prefix: string
@@ -122,14 +125,17 @@ export type Database = {
         Insert: {
           closed_notice?: string | null
           college_id: string
+          counter_payments_enabled?: boolean
           created_at?: string
           description?: string | null
           estimated_pickup_minutes?: number
           id?: string
           is_active?: boolean
           is_open?: boolean
+          is_pilot?: boolean
           location_label?: string
           name: string
+          online_payments_enabled?: boolean
           operating_hours?: string | null
           tagline?: string
           token_prefix?: string
@@ -138,14 +144,17 @@ export type Database = {
         Update: {
           closed_notice?: string | null
           college_id?: string
+          counter_payments_enabled?: boolean
           created_at?: string
           description?: string | null
           estimated_pickup_minutes?: number
           id?: string
           is_active?: boolean
           is_open?: boolean
+          is_pilot?: boolean
           location_label?: string
           name?: string
+          online_payments_enabled?: boolean
           operating_hours?: string | null
           tagline?: string
           token_prefix?: string
@@ -519,6 +528,8 @@ export type Database = {
       orders: {
         Row: {
           accepted_at: string | null
+          active_razorpay_order_id: string | null
+          active_razorpay_payment_id: string | null
           cancellation_reason: string | null
           cancelled_at: string | null
           canteen_id: string
@@ -531,11 +542,14 @@ export type Database = {
           id: string
           idempotency_key: string
           order_number: string
+          paid_at: string | null
+          payment_gateway_notes: NonNullable<Json>
           payment_method: string
           payment_status: string
           pickup_token: string
           preparing_at: string | null
           ready_at: string | null
+          refunded_at: string | null
           rejected_at: string | null
           rejection_reason: string | null
           status: string
@@ -547,6 +561,8 @@ export type Database = {
         ComputedFields: never
         Insert: {
           accepted_at?: string | null
+          active_razorpay_order_id?: string | null
+          active_razorpay_payment_id?: string | null
           cancellation_reason?: string | null
           cancelled_at?: string | null
           canteen_id: string
@@ -559,11 +575,14 @@ export type Database = {
           id?: string
           idempotency_key: string
           order_number: string
+          paid_at?: string | null
+          payment_gateway_notes?: NonNullable<Json>
           payment_method?: string
           payment_status?: string
           pickup_token: string
           preparing_at?: string | null
           ready_at?: string | null
+          refunded_at?: string | null
           rejected_at?: string | null
           rejection_reason?: string | null
           status?: string
@@ -574,6 +593,8 @@ export type Database = {
         }
         Update: {
           accepted_at?: string | null
+          active_razorpay_order_id?: string | null
+          active_razorpay_payment_id?: string | null
           cancellation_reason?: string | null
           cancelled_at?: string | null
           canteen_id?: string
@@ -586,11 +607,14 @@ export type Database = {
           id?: string
           idempotency_key?: string
           order_number?: string
+          paid_at?: string | null
+          payment_gateway_notes?: NonNullable<Json>
           payment_method?: string
           payment_status?: string
           pickup_token?: string
           preparing_at?: string | null
           ready_at?: string | null
+          refunded_at?: string | null
           rejected_at?: string | null
           rejection_reason?: string | null
           status?: string
@@ -619,6 +643,161 @@ export type Database = {
             columns: ["student_id"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      payment_attempts: {
+        Row: {
+          amount_paise: number
+          attempt_number: number
+          authorized_at: string | null
+          canteen_id: string
+          captured_at: string | null
+          created_at: string
+          currency: string
+          failed_at: string | null
+          failure_code: string | null
+          failure_reason: string | null
+          id: string
+          order_id: string
+          payment_method_detail: string | null
+          provider: string
+          razorpay_order_id: string
+          razorpay_payment_id: string | null
+          razorpay_signature: string | null
+          refunded_at: string | null
+          status: string
+          student_id: string | null
+          updated_at: string
+          verified_via: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          amount_paise: number
+          attempt_number?: number
+          authorized_at?: string | null
+          canteen_id: string
+          captured_at?: string | null
+          created_at?: string
+          currency?: string
+          failed_at?: string | null
+          failure_code?: string | null
+          failure_reason?: string | null
+          id?: string
+          order_id: string
+          payment_method_detail?: string | null
+          provider?: string
+          razorpay_order_id: string
+          razorpay_payment_id?: string | null
+          razorpay_signature?: string | null
+          refunded_at?: string | null
+          status?: string
+          student_id?: string | null
+          updated_at?: string
+          verified_via?: string | null
+        }
+        Update: {
+          amount_paise?: number
+          attempt_number?: number
+          authorized_at?: string | null
+          canteen_id?: string
+          captured_at?: string | null
+          created_at?: string
+          currency?: string
+          failed_at?: string | null
+          failure_code?: string | null
+          failure_reason?: string | null
+          id?: string
+          order_id?: string
+          payment_method_detail?: string | null
+          provider?: string
+          razorpay_order_id?: string
+          razorpay_payment_id?: string | null
+          razorpay_signature?: string | null
+          refunded_at?: string | null
+          status?: string
+          student_id?: string | null
+          updated_at?: string
+          verified_via?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payment_attempts_canteen_id_fkey"
+            columns: ["canteen_id"]
+            isOneToOne: false
+            referencedRelation: "canteens"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payment_attempts_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payment_attempts_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      payment_webhook_events: {
+        Row: {
+          created_at: string
+          event_id: string
+          event_type: string
+          id: string
+          order_id: string | null
+          payload: NonNullable<Json>
+          payload_hash: string
+          processed_at: string | null
+          processing_note: string | null
+          processing_status: string
+          provider: string
+          razorpay_order_id: string | null
+          razorpay_payment_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          event_id: string
+          event_type: string
+          id?: string
+          order_id?: string | null
+          payload?: NonNullable<Json>
+          payload_hash: string
+          processed_at?: string | null
+          processing_note?: string | null
+          processing_status?: string
+          provider?: string
+          razorpay_order_id?: string | null
+          razorpay_payment_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          event_id?: string
+          event_type?: string
+          id?: string
+          order_id?: string | null
+          payload?: NonNullable<Json>
+          payload_hash?: string
+          processed_at?: string | null
+          processing_note?: string | null
+          processing_status?: string
+          provider?: string
+          razorpay_order_id?: string | null
+          razorpay_payment_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payment_webhook_events_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
             referencedColumns: ["id"]
           },
         ]
@@ -677,12 +856,101 @@ export type Database = {
           },
         ]
       }
+      registration_events: {
+        Row: {
+          college_name: string | null
+          created_at: string
+          display_name: string
+          email: string | null
+          email_dispatch_status: string
+          id: string
+          notification_channel: string
+          reviewed_at: string | null
+          reviewed_by_admin: boolean
+          selected_college_id: string | null
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          college_name?: string | null
+          created_at?: string
+          display_name: string
+          email?: string | null
+          email_dispatch_status?: string
+          id?: string
+          notification_channel?: string
+          reviewed_at?: string | null
+          reviewed_by_admin?: boolean
+          selected_college_id?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          college_name?: string | null
+          created_at?: string
+          display_name?: string
+          email?: string | null
+          email_dispatch_status?: string
+          id?: string
+          notification_channel?: string
+          reviewed_at?: string | null
+          reviewed_by_admin?: boolean
+          selected_college_id?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "registration_events_selected_college_id_fkey"
+            columns: ["selected_college_id"]
+            isOneToOne: false
+            referencedRelation: "colleges"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "registration_events_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      _create_validated_order: {
+        Args: {
+          p_canteen_id: string
+          p_idempotency_key: string
+          p_items: Json
+          p_payment_method: string
+          p_student_id: string
+        }
+        Returns: Json
+      }
+      create_online_checkout_order: {
+        Args: {
+          p_canteen_id: string
+          p_idempotency_key?: string
+          p_items: Json
+          p_student_id: string
+        }
+        Returns: Json
+      }
       current_user_role: { Args: Record<PropertyKey, never>; Returns: string }
+      finalize_razorpay_payment_capture: {
+        Args: {
+          p_amount_paise: number
+          p_order_id: string
+          p_payment_method_detail?: string
+          p_razorpay_order_id: string
+          p_razorpay_payment_id: string
+          p_razorpay_signature?: string
+          p_verified_via?: string
+        }
+        Returns: Json
+      }
       generate_pickup_token: { Args: { p_prefix: string }; Returns: string }
       insert_order_notification_if_enabled: {
         Args: {
@@ -702,6 +970,8 @@ export type Database = {
         Args: { p_order_id: string }
         Returns: {
           accepted_at: string | null
+          active_razorpay_order_id: string | null
+          active_razorpay_payment_id: string | null
           cancellation_reason: string | null
           cancelled_at: string | null
           canteen_id: string
@@ -714,11 +984,14 @@ export type Database = {
           id: string
           idempotency_key: string
           order_number: string
+          paid_at: string | null
+          payment_gateway_notes: NonNullable<Json>
           payment_method: string
           payment_status: string
           pickup_token: string
           preparing_at: string | null
           ready_at: string | null
+          refunded_at: string | null
           rejected_at: string | null
           rejection_reason: string | null
           status: string
@@ -743,6 +1016,19 @@ export type Database = {
         }
         Returns: Json
       }
+      record_razorpay_payment_state: {
+        Args: {
+          p_failure_code?: string
+          p_failure_reason?: string
+          p_order_id: string
+          p_payment_method_detail?: string
+          p_razorpay_order_id: string
+          p_razorpay_payment_id?: string
+          p_target_payment_status: string
+          p_verified_via?: string
+        }
+        Returns: Json
+      }
       transition_order_status: {
         Args: {
           p_mark_payment_collected?: boolean
@@ -752,6 +1038,8 @@ export type Database = {
         }
         Returns: {
           accepted_at: string | null
+          active_razorpay_order_id: string | null
+          active_razorpay_payment_id: string | null
           cancellation_reason: string | null
           cancelled_at: string | null
           canteen_id: string
@@ -764,11 +1052,14 @@ export type Database = {
           id: string
           idempotency_key: string
           order_number: string
+          paid_at: string | null
+          payment_gateway_notes: NonNullable<Json>
           payment_method: string
           payment_status: string
           pickup_token: string
           preparing_at: string | null
           ready_at: string | null
+          refunded_at: string | null
           rejected_at: string | null
           rejection_reason: string | null
           status: string

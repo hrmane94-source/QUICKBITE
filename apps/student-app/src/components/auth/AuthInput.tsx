@@ -45,7 +45,7 @@ export function AuthInput({
             size={18}
             color={
               error
-                ? '#B91C1C'
+                ? ColorTokens.feedback.error
                 : isFocused
                   ? ColorTokens.brand.primary
                   : ColorTokens.text.secondary
@@ -100,7 +100,7 @@ const styles = StyleSheet.create({
     borderColor: ColorTokens.brand.primary,
   },
   inputBoxError: {
-    borderColor: '#DC2626',
+    borderColor: ColorTokens.feedback.error,
   },
   input: {
     flex: 1,

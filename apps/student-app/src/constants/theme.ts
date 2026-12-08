@@ -9,32 +9,33 @@ import { Platform } from 'react-native';
 
 export const ColorTokens = {
   brand: {
-    primary: '#073B3A',      // Deep Teal
-    primaryDark: '#052A29',  // Deeper Teal for subtle depth
-    accent: '#B9F5D0',       // Fresh Mint
-    accentSoft: '#DDF7E7',   // Soft Mint pill surface
-    background: '#FAF9F4',   // Soft Ivory
-    highlight: '#FF735C',    // Coral
-    highlightDeep: '#C92A2A',// Deep Coral/Red underline & active indicator
-    textPrimary: '#202726',  // Charcoal
+    primary: '#D92B24',      // Flame Red
+    primaryDark: '#A61E1E',  // Deep Red for subtle depth
+    accent: '#FFE8E6',       // Soft Blush
+    accentSoft: '#FFE8E6',   // Soft Blush pill surface
+    accentBorder: '#FFC7C2', // Soft Blush border
+    background: '#FAF9F4',   // Warm Ivory
+    highlight: '#FF5A4E',    // Flame Highlight
+    highlightDeep: '#A61E1E',// Deep Red underline & active indicator
+    textPrimary: '#1E1B1A',  // Charcoal
   },
   surface: {
     cardLight: '#FFFFFF',
-    cardElevated: '#F4F2EB',
-    cardDark: '#0D1A19',
-    divider: '#E4E2DC',
+    cardElevated: '#F4F1EC',
+    cardDark: '#1E1B1A',
+    divider: '#E6E1DC',
   },
   text: {
-    primary: '#202726',
-    secondary: '#5C6664',
-    muted: '#7A8583',
+    primary: '#1E1B1A',
+    secondary: '#5E5755',
+    muted: '#7B7270',
     inverse: '#FAF9F4',
   },
   feedback: {
-    success: '#10B981',
-    warning: '#F59E0B',
-    error: '#EF4444',
-    info: '#3B82F6',
+    success: '#15803D',
+    warning: '#B45309',
+    error: '#B91C1C',
+    info: '#1D4ED8',
   },
 } as const;
 

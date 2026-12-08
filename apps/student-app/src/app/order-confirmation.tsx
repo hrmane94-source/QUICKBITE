@@ -1,16 +1,37 @@
-import { formatPaiseToInr, ORDER_STATUS_META } from '@quickbite/shared';
+import {
+  formatPaiseToInr,
+  ORDER_STATUS_META,
+  PAYMENT_STATUS_META,
+} from '@quickbite/shared';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ColorTokens, Fonts, Radii } from '@/constants/theme';
+import { openRazorpayNativeCheckout } from '@/services/razorpay-service';
 import { useCart } from '@/state/cart-context';
 
 export default function OrderConfirmationScreen() {
   const { orderId } = useLocalSearchParams<{ orderId?: string }>();
   const insets = useSafeAreaInsets();
-  const { getOrderById, orders } = useCart();
+  const {
+    getOrderById,
+    orders,
+    startRazorpayCheckout,
+    verifyRazorpayPayment,
+    syncPaymentStatus,
+  } = useCart();
+  const [isChecking, setIsChecking] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   const order = orderId ? getOrderById(orderId) : orders[0];
 
@@ -37,25 +58,103 @@ export default function OrderConfirmationScreen() {
   }
 
   const statusMeta = ORDER_STATUS_META[order.status];
+  const isUnpaidPending =
+    order.status === 'PAYMENT_PENDING' ||
+    (order.paymentMethod === 'RAZORPAY' && order.paymentStatus !== 'CAPTURED' && order.paymentStatus !== 'REFUNDED');
+  const isPaid =
+    order.paymentStatus === 'CAPTURED' ||
+    order.paymentStatus === 'COLLECTED_AT_COUNTER';
   const paymentBadgeLabel =
-    order.paymentStatus === 'COLLECTED_AT_COUNTER'
-      ? 'Paid at Counter'
-      : order.paymentStatus === 'CANCELLED'
-        ? 'Cancelled'
-        : 'Pay at Counter';
+    PAYMENT_STATUS_META[order.paymentStatus]?.shortLabel ??
+    (order.paymentMethod === 'RAZORPAY' ? 'Pending' : 'Pay at Counter');
+
+  const handleRetryPayment = async () => {
+    if (isChecking) return;
+    setIsChecking(true);
+    setStatusError(null);
+    try {
+      const created = await startRazorpayCheckout({
+        retryOrderId: order.id,
+        forceNewAttempt: order.paymentStatus === 'FAILED',
+      });
+      if (!created.ok) {
+        setStatusError(created.message);
+        return;
+      }
+      if (created.alreadyCaptured) {
+        await syncPaymentStatus(order.id);
+        return;
+      }
+      const checkout = await openRazorpayNativeCheckout({
+        razorpayKeyId: created.razorpayKeyId,
+        razorpayOrderId: created.razorpayOrderId,
+        amountPaise: created.amountPaise,
+        orderNumber: created.orderNumber,
+        canteenName: order.canteenName,
+        prefill: created.prefill,
+      });
+      if (!checkout.ok) {
+        await syncPaymentStatus(order.id);
+        setStatusError(checkout.message);
+        return;
+      }
+      const verified = await verifyRazorpayPayment({
+        orderId: order.id,
+        razorpayOrderId: checkout.razorpayOrderId,
+        razorpayPaymentId: checkout.razorpayPaymentId,
+        razorpaySignature: checkout.razorpaySignature,
+      });
+      if (!verified.ok) {
+        setStatusError(verified.message);
+      }
+    } finally {
+      setIsChecking(false);
+    }
+  };
+
+  const handleVerifyStatus = async () => {
+    if (isChecking) return;
+    setIsChecking(true);
+    setStatusError(null);
+    try {
+      const res = await syncPaymentStatus(order.id);
+      if (!res.ok) {
+        setStatusError(res.message);
+      }
+    } finally {
+      setIsChecking(false);
+    }
+  };
 
   return (
     <View style={styles.screen}>
-      {/* Deep Teal Confirmation Header */}
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + 14, 24) }]}>
+      {/* Flame-Red Confirmation Header (or Warning Header if Payment Unverified) */}
+      <View
+        style={[
+          styles.header,
+          isUnpaidPending && styles.headerPending,
+          { paddingTop: Math.max(insets.top + 14, 24) },
+        ]}>
         <View style={styles.successIconWrap}>
-          <AppIcon name="checkCircle" size={34} color={ColorTokens.brand.accent} />
+          <AppIcon
+            name={isUnpaidPending ? 'clock' : 'checkCircle'}
+            size={34}
+            color="#FAF9F4"
+          />
         </View>
-        <Text style={styles.headerTitle}>{statusMeta.label}</Text>
+        <Text style={styles.headerTitle}>
+          {isUnpaidPending
+            ? order.paymentStatus === 'FAILED'
+              ? 'Payment Failed'
+              : 'Awaiting Payment'
+            : statusMeta.label}
+        </Text>
         <Text style={styles.headerSub}>
-          {order.isLiveOrder
-            ? 'Your order has been sent to the canteen. Track live status or show your pickup token at the counter once ready.'
-            : 'Dev preview order recorded locally for this session.'}
+          {isUnpaidPending
+            ? 'Your order will only be sent to the canteen kitchen once Razorpay payment is verified and captured.'
+            : order.isLiveOrder
+              ? 'Payment verified! Your order is in the canteen queue. Show your pickup token at the counter when ready.'
+              : 'Dev preview order recorded locally for this session.'}
         </Text>
       </View>
 
@@ -63,49 +162,82 @@ export default function OrderConfirmationScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}>
-        {!order.isLiveOrder ? (
-          <View style={styles.prototypeBanner}>
-            <AppIcon name="shield" size={16} color={ColorTokens.brand.primary} />
-            <Text style={styles.prototypeBannerText}>
-              Developer preview mode — not sent to a live canteen
-            </Text>
+        {statusError ? (
+          <View style={styles.errorBanner} accessibilityRole="alert">
+            <AppIcon name="error" size={16} color="#991B1B" />
+            <Text style={styles.errorBannerText}>{statusError}</Text>
           </View>
         ) : null}
 
-        {/* Prominent Digital Pickup Token Card */}
-        <View style={styles.tokenCard}>
-          <View style={styles.tokenTopRow}>
-            <Text style={styles.tokenLabel}>DIGITAL PICKUP TOKEN</Text>
-            <View style={styles.statusBadge}>
-              <Text style={styles.statusBadgeText}>{statusMeta.label}</Text>
+        {isUnpaidPending ? (
+          <View style={styles.pendingRecoveryCard}>
+            <Text style={styles.pendingRecoveryTitle}>
+              Complete or Verify Your Razorpay Payment
+            </Text>
+            <Text style={styles.pendingRecoveryDesc}>
+              Order {order.orderNumber} is not yet in the kitchen queue. Tap Retry Payment to finish checkout, or Refresh Status if you already completed UPI/card payment.
+            </Text>
+            <View style={styles.pendingActionsRow}>
+              <Pressable
+                onPress={() => void handleRetryPayment()}
+                disabled={isChecking}
+                style={({ pressed }) => [
+                  styles.trackBtn,
+                  pressed && styles.pressed,
+                ]}>
+                {isChecking ? (
+                  <ActivityIndicator size="small" color="#FAF9F4" />
+                ) : (
+                  <Text style={styles.trackBtnText}>Retry Payment</Text>
+                )}
+              </Pressable>
+              <Pressable
+                onPress={() => void handleVerifyStatus()}
+                disabled={isChecking}
+                style={({ pressed }) => [
+                  styles.secondaryMiniBtn,
+                  pressed && styles.pressed,
+                ]}>
+                <Text style={styles.secondaryMiniBtnText}>Check Status</Text>
+              </Pressable>
             </View>
           </View>
-
-          <Text style={styles.tokenValue}>{order.pickupToken}</Text>
-
-          <View style={styles.tokenMetaRow}>
-            <View style={styles.prepPill}>
-              <AppIcon name="clock" size={14} color={ColorTokens.brand.primary} />
-              <Text style={styles.prepPillText}>
-                Est. ~{order.estimatedPickupMinutes} min
-              </Text>
+        ) : (
+          /* Prominent Digital Pickup Token Card (Verified Paid Only) */
+          <View style={styles.tokenCard}>
+            <View style={styles.tokenTopRow}>
+              <Text style={styles.tokenLabel}>DIGITAL PICKUP TOKEN</Text>
+              <View style={styles.statusBadge}>
+                <Text style={styles.statusBadgeText}>{statusMeta.label}</Text>
+              </View>
             </View>
-          </View>
 
-          <Pressable
-            onPress={() =>
-              router.push({
-                pathname: '/order-tracking',
-                params: { orderId: order.id },
-              })
-            }
-            style={({ pressed }) => [styles.trackBtn, pressed && styles.pressed]}
-            accessibilityRole="button"
-            accessibilityLabel="Track Order">
-            <Text style={styles.trackBtnText}>Track Order</Text>
-            <AppIcon name="chevronRight" size={16} color="#FAF9F4" />
-          </Pressable>
-        </View>
+            <Text style={styles.tokenValue}>{order.pickupToken}</Text>
+
+            <View style={styles.tokenMetaRow}>
+              <View style={styles.prepPill}>
+                <AppIcon name="clock" size={14} color={ColorTokens.brand.primaryDark} />
+                <Text style={styles.prepPillText}>
+                  Est. ~{order.estimatedPickupMinutes} min
+                </Text>
+              </View>
+            </View>
+
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: '/order-tracking',
+                  params: { orderId: order.id },
+                })
+              }
+              style={({ pressed }) => [styles.trackBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Track Order">
+              <Text style={styles.trackBtnText}>Track Order</Text>
+              <AppIcon name="chevronRight" size={16} color="#FAF9F4" />
+            </Pressable>
+          </View>
+        )}
 
         {/* Order Metadata & Payment Info */}
         <View style={styles.detailsCard}>
@@ -132,21 +264,29 @@ export default function OrderConfirmationScreen() {
             <View
               style={[
                 styles.paymentBadge,
-                order.paymentStatus === 'COLLECTED_AT_COUNTER' &&
-                  styles.paymentBadgePaid,
-                order.paymentStatus === 'CANCELLED' &&
+                isPaid && styles.paymentBadgePaid,
+                (order.paymentStatus === 'CANCELLED' ||
+                  order.paymentStatus === 'FAILED') &&
                   styles.paymentBadgeCancelled,
               ]}>
               <Text
                 style={[
                   styles.paymentBadgeText,
-                  order.paymentStatus === 'CANCELLED' &&
+                  isPaid && styles.paymentBadgeTextPaid,
+                  (order.paymentStatus === 'CANCELLED' ||
+                    order.paymentStatus === 'FAILED') &&
                     styles.paymentBadgeTextCancelled,
                 ]}>
                 {paymentBadgeLabel}
               </Text>
             </View>
           </View>
+          {order.activeRazorpayPaymentId ? (
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Razorpay Ref</Text>
+              <Text style={styles.detailMono}>{order.activeRazorpayPaymentId}</Text>
+            </View>
+          ) : null}
           <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>Placed at</Text>
             <Text style={styles.detailValue}>{order.createdAtLabel}</Text>
@@ -231,11 +371,14 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 26,
     alignItems: 'center',
   },
+  headerPending: {
+    backgroundColor: '#B45309',
+  },
   successIconWrap: {
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: 'rgba(185, 245, 208, 0.14)',
+    backgroundColor: 'rgba(255, 232, 230, 0.2)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
@@ -247,7 +390,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
   },
   headerSub: {
-    color: ColorTokens.brand.accent,
+    color: 'rgba(250, 249, 244, 0.92)',
     fontSize: 13.5,
     textAlign: 'center',
     lineHeight: 19,
@@ -277,11 +420,65 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '700',
   },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    borderRadius: Radii.md,
+    padding: 12,
+  },
+  errorBannerText: {
+    flex: 1,
+    color: '#991B1B',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  pendingRecoveryCard: {
+    backgroundColor: '#FEF3C7',
+    borderRadius: Radii.lg,
+    borderWidth: 1.5,
+    borderColor: '#FDE68A',
+    padding: 18,
+    gap: 10,
+  },
+  pendingRecoveryTitle: {
+    color: '#92400E',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  pendingRecoveryDesc: {
+    color: '#78350F',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  pendingActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 2,
+  },
+  secondaryMiniBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E6E1DC',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: Radii.pill,
+    marginTop: 4,
+  },
+  secondaryMiniBtnText: {
+    color: ColorTokens.brand.textPrimary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
   tokenCard: {
     backgroundColor: ColorTokens.brand.accentSoft,
     borderRadius: Radii.lg,
     borderWidth: 1.5,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
     padding: 18,
     alignItems: 'center',
     gap: 10,
@@ -293,7 +490,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   tokenLabel: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 11.5,
     fontWeight: '800',
     letterSpacing: 0.9,
@@ -305,7 +502,7 @@ const styles = StyleSheet.create({
     borderRadius: Radii.pill,
   },
   statusBadgeText: {
-    color: ColorTokens.brand.accent,
+    color: '#FAF9F4',
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.5,
@@ -394,7 +591,7 @@ const styles = StyleSheet.create({
   paymentBadge: {
     backgroundColor: ColorTokens.brand.accentSoft,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: Radii.pill,
@@ -408,9 +605,12 @@ const styles = StyleSheet.create({
     borderColor: '#FCA5A5',
   },
   paymentBadgeText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 12,
     fontWeight: '800',
+  },
+  paymentBadgeTextPaid: {
+    color: '#065F46',
   },
   paymentBadgeTextCancelled: {
     color: '#991B1B',

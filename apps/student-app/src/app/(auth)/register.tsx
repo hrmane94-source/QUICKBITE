@@ -461,12 +461,12 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   noticeTitle: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 14,
     fontWeight: '800',
   },
   noticeDesc: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 12.5,
     lineHeight: 18,
   },
@@ -532,7 +532,7 @@ const styles = StyleSheet.create({
     borderColor: ColorTokens.brand.primary,
   },
   collegeCardError: {
-    borderColor: '#DC2626',
+    borderColor: ColorTokens.feedback.error,
   },
   collegeIconBox: {
     width: 38,
@@ -586,7 +586,7 @@ const styles = StyleSheet.create({
     backgroundColor: ColorTokens.brand.primary,
   },
   checkboxBoxError: {
-    borderColor: '#DC2626',
+    borderColor: ColorTokens.feedback.error,
   },
   termsTextWrap: {
     flex: 1,

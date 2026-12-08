@@ -71,10 +71,15 @@ function QuickBiteTabBar({ state, emitter, navigateToTab }: CustomTabBarProps) {
                 <AppIcon
                   name={config.icon}
                   size={20}
-                  color={isFocused ? ColorTokens.brand.primary : '#E7F3F0'}
+                  color={isFocused ? ColorTokens.brand.primary : '#FAF9F4'}
                 />
                 {route.name === 'orders' && totalItems > 0 && (
-                  <View style={styles.dotBadge} />
+                  <View
+                    style={[
+                      styles.dotBadge,
+                      isFocused ? styles.dotBadgeFocused : styles.dotBadgeInactive,
+                    ]}
+                  />
                 )}
               </View>
               <Text
@@ -134,7 +139,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   tabItemActive: {
-    backgroundColor: ColorTokens.brand.accent,
+    backgroundColor: '#FFFFFF',
   },
   tabItemPressed: {
     opacity: 0.85,
@@ -149,9 +154,15 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: ColorTokens.brand.highlight,
     borderWidth: 1,
-    borderColor: ColorTokens.brand.primary,
+  },
+  dotBadgeFocused: {
+    backgroundColor: ColorTokens.brand.primary,
+    borderColor: '#FFFFFF',
+  },
+  dotBadgeInactive: {
+    backgroundColor: '#FAF9F4',
+    borderColor: ColorTokens.brand.primaryDark,
   },
   tabLabel: {
     fontSize: 12,
@@ -161,6 +172,6 @@ const styles = StyleSheet.create({
     color: ColorTokens.brand.primary,
   },
   tabLabelInactive: {
-    color: '#E7F3F0',
+    color: '#FAF9F4',
   },
 });

@@ -256,7 +256,7 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.screen}>
-      {/* Deep Teal Curved Brand Header */}
+      {/* Flame-Red Curved Brand Header */}
       <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 18) }]}>
         <View style={styles.headerDecorCircle} />
         <View style={styles.headerRow}>
@@ -501,6 +501,25 @@ export default function HomeScreen() {
                   <AppIcon name="chevronRight" size={22} color="#FAF9F4" />
                 </View>
               </Pressable>
+            ) : campusCanteens.length === 0 ? (
+              <View style={styles.emptySearchBox}>
+                <View style={styles.emptySearchIconCircle}>
+                  <AppIcon name="storefront" size={24} color={ColorTokens.brand.primary} />
+                </View>
+                <Text style={styles.emptySearchTitle}>
+                  ADCET Chougule&apos;s Cafe — Pilot Onboarding
+                </Text>
+                <Text style={styles.emptySearchSub}>
+                  Only ADCET Chougule&apos;s Cafe is configured for the initial {selectedCampus.shortLabel} pilot and is awaiting verified menu items, prices, and hours before opening for live orders.
+                </Text>
+                <Pressable
+                  onPress={() => void refreshCatalog()}
+                  style={({ pressed }) => [styles.emptyClearBtn, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Refresh campus catalog">
+                  <Text style={styles.emptyClearBtnText}>Refresh Catalog</Text>
+                </Pressable>
+              </View>
             ) : (
               <View style={styles.emptySearchBox}>
                 <Text style={styles.emptySearchTitle}>No matching canteens or dishes</Text>
@@ -764,7 +783,7 @@ const styles = StyleSheet.create({
     width: 140,
     height: 140,
     borderRadius: 70,
-    backgroundColor: 'rgba(185, 245, 208, 0.08)',
+    backgroundColor: 'rgba(255, 232, 230, 0.12)',
   },
   headerRow: {
     flexDirection: 'row',
@@ -806,15 +825,15 @@ const styles = StyleSheet.create({
     minWidth: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: ColorTokens.brand.accent,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1.5,
-    borderColor: ColorTokens.brand.primary,
+    borderColor: ColorTokens.brand.primaryDark,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,
   },
   headerCartBadgeText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 10,
     fontWeight: '800',
   },
@@ -880,7 +899,7 @@ const styles = StyleSheet.create({
   },
   liveChip: {
     backgroundColor: ColorTokens.brand.accentSoft,
-    borderColor: ColorTokens.brand.accent,
+    borderColor: ColorTokens.brand.accentBorder,
   },
   liveDot: {
     width: 7,
@@ -894,7 +913,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   liveChipText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontWeight: '700',
   },
   catalogErrorBanner: {
@@ -993,7 +1012,7 @@ const styles = StyleSheet.create({
   },
   featuredCardClosed: {
     opacity: 0.78,
-    backgroundColor: '#3B4A48',
+    backgroundColor: '#3D3534',
   },
   featuredFooter: {
     backgroundColor: ColorTokens.brand.primary,
@@ -1005,7 +1024,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   featuredFooterClosed: {
-    backgroundColor: '#3B4A48',
+    backgroundColor: '#3D3534',
   },
   featuredInfo: {
     gap: 6,
@@ -1046,13 +1065,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: ColorTokens.brand.accent,
+    backgroundColor: '#FFFFFF',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radii.pill,
   },
   pickupPillText: {
-    color: ColorTokens.brand.primary,
+    color: ColorTokens.brand.primaryDark,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -1074,8 +1093,8 @@ const styles = StyleSheet.create({
     borderRadius: Radii.pill,
   },
   statusPillOpen: {
-    backgroundColor: ColorTokens.brand.accentSoft,
-    borderColor: ColorTokens.brand.accent,
+    backgroundColor: '#DCFCE7',
+    borderColor: '#86EFAC',
   },
   statusPillClosed: {
     backgroundColor: '#FCECE9',
@@ -1091,7 +1110,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   statusPillTextOpen: {
-    color: ColorTokens.brand.primary,
+    color: '#065F46',
   },
   statusPillTextClosed: {
     color: ColorTokens.brand.highlightDeep,
@@ -1348,7 +1367,7 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(7, 59, 58, 0.45)',
+    backgroundColor: 'rgba(30, 27, 26, 0.55)',
     justifyContent: 'center',
     padding: 24,
   },
