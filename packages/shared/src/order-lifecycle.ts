@@ -48,7 +48,7 @@ export const ORDER_STATUS_META: Record<CanonicalOrderStatus, OrderStatusMeta> = 
   PAYMENT_PENDING: {
     status: 'PAYMENT_PENDING',
     label: 'Awaiting Payment',
-    description: 'Complete your online Razorpay payment to confirm this order',
+    description: 'Complete your online payment to confirm this order',
     stepIndex: -1,
     isTerminal: false,
   },
@@ -265,9 +265,13 @@ export function formatPaiseToInr(paise: number): string {
   return `${sign}₹${rupees}.${remainder.toString().padStart(2, '0')}`;
 }
 
+export function isOnlinePaymentMethod(paymentMethod: string): boolean {
+  return paymentMethod === 'CASHFREE' || paymentMethod === 'RAZORPAY';
+}
+
 /**
  * Kitchen visibility invariant matching PostgreSQL RLS & queue guards:
- * Unpaid/incomplete RAZORPAY checkouts (PAYMENT_PENDING or uncaptured) must NEVER
+ * Unpaid/incomplete online checkouts (PAYMENT_PENDING or uncaptured) must NEVER
  * appear in the kitchen queue.
  */
 export function isOrderVisibleInKitchenQueue(
@@ -278,7 +282,7 @@ export function isOrderVisibleInKitchenQueue(
   if (status === 'PAYMENT_PENDING') {
     return false;
   }
-  if (paymentMethod === 'RAZORPAY') {
+  if (isOnlinePaymentMethod(paymentMethod)) {
     return paymentStatus === 'CAPTURED' || paymentStatus === 'REFUNDED';
   }
   return true;
@@ -306,7 +310,7 @@ export function canStaffAdvanceOrder(
       reason: `${ORDER_STATUS_META[status].label} orders cannot be modified.`,
     };
   }
-  if (paymentMethod === 'RAZORPAY' && paymentStatus !== 'CAPTURED') {
+  if (isOnlinePaymentMethod(paymentMethod) && paymentStatus !== 'CAPTURED') {
     return {
       ok: false,
       reason: `Cannot advance online order while payment status is ${paymentStatus}.`,

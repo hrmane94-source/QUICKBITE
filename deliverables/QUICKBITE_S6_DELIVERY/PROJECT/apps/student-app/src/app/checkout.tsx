@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ColorTokens, Radii } from '@/constants/theme';
-import { openRazorpayNativeCheckout } from '@/services/razorpay-service';
+import { startCashfreeNativeCheckout } from '@/services/cashfree-service';
 import { useAuth } from '@/state/auth-context';
 import { useCart } from '@/state/cart-context';
 
@@ -49,8 +49,8 @@ export default function CheckoutScreen() {
     totalPaise,
     isLiveCatalog,
     validateCartForCheckout,
-    startRazorpayCheckout,
-    verifyRazorpayPayment,
+    startCashfreeCheckout,
+    verifyCashfreePayment,
     syncPaymentStatus,
   } = useCart();
 
@@ -59,15 +59,23 @@ export default function CheckoutScreen() {
   const [pendingOrder, setPendingOrder] = useState<{
     orderId: string;
     orderNumber: string;
-    razorpayOrderId?: string;
+    cfOrderId?: string;
   } | null>(null);
 
   const submittingRef = useRef(false);
+  const checkoutCleanupRef = useRef<(() => void) | null>(null);
   const idempotencyKeyRef = useRef<string>(createCheckoutIdempotencyKey());
   const cartSignature = `${cartCanteen?.id ?? 'none'}:${cartItems
     .map((entry) => `${entry.item.id}=${entry.quantity}`)
     .join(',')}`;
   const lastSignatureRef = useRef<string>(cartSignature);
+
+  useEffect(() => {
+    return () => {
+      checkoutCleanupRef.current?.();
+      checkoutCleanupRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (lastSignatureRef.current !== cartSignature) {
@@ -86,7 +94,7 @@ export default function CheckoutScreen() {
     phase === 'checkout_open' ||
     phase === 'verifying';
 
-  const runRazorpayFlow = async (forceNewAttempt = false) => {
+  const runCashfreeFlow = async (forceNewAttempt = false) => {
     if (submittingRef.current || isBusy) return;
 
     if (!isAuthenticated) {
@@ -113,7 +121,7 @@ export default function CheckoutScreen() {
     setFeedbackMessage(null);
 
     try {
-      const created = await startRazorpayCheckout({
+      const created = await startCashfreeCheckout({
         idempotencyKey: pendingOrder ? undefined : idempotencyKeyRef.current,
         retryOrderId: pendingOrder?.orderId,
         forceNewAttempt,
@@ -129,7 +137,7 @@ export default function CheckoutScreen() {
       setPendingOrder({
         orderId: created.orderId,
         orderNumber: created.orderNumber,
-        razorpayOrderId: created.razorpayOrderId,
+        cfOrderId: created.cf_order_id,
       });
 
       if (created.alreadyCaptured) {
@@ -153,17 +161,18 @@ export default function CheckoutScreen() {
 
       setPhase('checkout_open');
 
-      const checkoutRes = await openRazorpayNativeCheckout({
-        razorpayKeyId: created.razorpayKeyId,
-        razorpayOrderId: created.razorpayOrderId,
-        amountPaise: created.amountPaise,
-        orderNumber: created.orderNumber,
-        canteenName: created.canteenName || cartCanteen.name,
-        prefill: created.prefill,
+      const { promise, cleanup } = startCashfreeNativeCheckout({
+        cfOrderId: created.cf_order_id,
+        paymentSessionId: created.payment_session_id,
+        environment: created.environment,
       });
+      checkoutCleanupRef.current = cleanup;
+
+      const checkoutRes = await promise;
+      checkoutCleanupRef.current = null;
 
       if (!checkoutRes.ok) {
-        // Reconcile once with backend in case webhook or capture finished during dismissal
+        // Reconcile once with Cashfree server-side in case payment finished before SDK error/drop
         const recon = await syncPaymentStatus(created.orderId);
         if (
           recon.ok &&
@@ -184,13 +193,12 @@ export default function CheckoutScreen() {
         return;
       }
 
+      // Cashfree SDK onVerify() only indicates UI flow completed — verify PAID status server-side!
       setPhase('verifying');
 
-      const verifyRes = await verifyRazorpayPayment({
+      const verifyRes = await verifyCashfreePayment({
         orderId: created.orderId,
-        razorpayOrderId: checkoutRes.razorpayOrderId,
-        razorpayPaymentId: checkoutRes.razorpayPaymentId,
-        razorpaySignature: checkoutRes.razorpaySignature,
+        cfOrderId: checkoutRes.cfOrderId || created.cf_order_id,
       });
 
       if (!verifyRes.ok) {
@@ -251,7 +259,7 @@ export default function CheckoutScreen() {
       if (payStatus === 'AUTHORIZED') {
         setPhase('authorized_pending');
         setFeedbackMessage(
-          'Payment is still authorized and awaiting capture from Razorpay.'
+          'Payment is still awaiting final capture from Cashfree.'
         );
         return;
       }
@@ -286,7 +294,7 @@ export default function CheckoutScreen() {
               styles.samplePillText,
               isLiveCatalog && styles.livePillText,
             ]}>
-            Razorpay Online
+            Cashfree Online
           </Text>
         </View>
       </View>
@@ -342,7 +350,7 @@ export default function CheckoutScreen() {
                     Sign in required for online payment
                   </Text>
                   <Text style={styles.authPromptSub}>
-                    Your cart is saved on this device. Sign in to verify pricing and pay via Razorpay.
+                    Your cart is saved on this device. Sign in to verify pricing and pay via Cashfree.
                   </Text>
                 </View>
                 <Pressable
@@ -372,10 +380,10 @@ export default function CheckoutScreen() {
                 <ActivityIndicator size="small" color={ColorTokens.brand.primary} />
                 <Text style={styles.processingBannerText}>
                   {phase === 'creating_order'
-                    ? 'Calculating verified total & creating Razorpay order...'
+                    ? 'Calculating verified total & creating Cashfree order...'
                     : phase === 'checkout_open'
-                      ? 'Razorpay checkout open — complete payment in the payment sheet...'
-                      : 'Verifying Razorpay signature with QuickBite backend...'}
+                      ? 'Cashfree checkout open — complete payment in the payment sheet...'
+                      : 'Verifying Cashfree payment status with QuickBite backend...'}
                 </Text>
               </View>
             ) : null}
@@ -516,7 +524,7 @@ export default function CheckoutScreen() {
               </View>
             </View>
 
-            {/* Payment Method (Online Razorpay Only for ADCET Pilot) */}
+            {/* Payment Method (Online Cashfree Only for ADCET Pilot) */}
             <View style={styles.sectionCard}>
               <View style={styles.sectionHeaderRow}>
                 <View style={styles.sectionIconBox}>
@@ -533,13 +541,13 @@ export default function CheckoutScreen() {
                   <AppIcon name="payments" size={20} color={ColorTokens.brand.primary} />
                   <View style={styles.paymentTextWrap}>
                     <View style={styles.paymentTitleRow}>
-                      <Text style={styles.paymentTitle}>Pay Online (Razorpay)</Text>
+                      <Text style={styles.paymentTitle}>Pay Online (Cashfree)</Text>
                       <View style={styles.activeMethodBadge}>
                         <Text style={styles.activeMethodBadgeText}>Pilot Required</Text>
                       </View>
                     </View>
                     <Text style={styles.paymentSub}>
-                      Pay via UPI, cards, or netbanking in Razorpay Test Mode. Verified orders start preparing right away.
+                      Pay via UPI, cards, or netbanking in Cashfree Sandbox Mode. Verified orders start preparing right away.
                     </Text>
                   </View>
                 </View>
@@ -556,7 +564,7 @@ export default function CheckoutScreen() {
                       Pay at Counter — Disabled for Pilot
                     </Text>
                     <Text style={styles.paymentSub}>
-                      Cash on counter is turned off for ADCET pilot orders. Only online Razorpay payments are accepted.
+                      Cash on counter is turned off for ADCET pilot orders. Only online Cashfree payments are accepted.
                     </Text>
                   </View>
                 </View>
@@ -570,14 +578,14 @@ export default function CheckoutScreen() {
               { paddingBottom: Math.max(insets.bottom + 14, 22) },
             ]}>
             <View style={styles.amountBar}>
-              <Text style={styles.amountBarLabel}>Payable via Razorpay</Text>
+              <Text style={styles.amountBarLabel}>Payable via Cashfree</Text>
               <Text style={styles.amountBarValue}>
                 {formatPaiseToInr(totalPaise)}
               </Text>
             </View>
 
             <Pressable
-              onPress={() => void runRazorpayFlow(phase === 'failed')}
+              onPress={() => void runCashfreeFlow(phase === 'failed')}
               disabled={isBusy}
               style={({ pressed }) => [
                 styles.primaryBtn,
@@ -586,7 +594,7 @@ export default function CheckoutScreen() {
               ]}
               accessibilityRole="button"
               accessibilityState={{ disabled: isBusy }}
-              accessibilityLabel={`Pay ${formatPaiseToInr(totalPaise)} online with Razorpay`}>
+              accessibilityLabel={`Pay ${formatPaiseToInr(totalPaise)} online with Cashfree`}>
               {isBusy ? (
                 <View style={styles.loadingRow}>
                   <ActivityIndicator size="small" color="#FAF9F4" />
@@ -594,7 +602,7 @@ export default function CheckoutScreen() {
                     {phase === 'creating_order'
                       ? 'Creating order...'
                       : phase === 'checkout_open'
-                        ? 'Opening Razorpay...'
+                        ? 'Opening Cashfree...'
                         : 'Verifying payment...'}
                   </Text>
                 </View>

@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ColorTokens, Fonts, Radii } from '@/constants/theme';
-import { openRazorpayNativeCheckout } from '@/services/razorpay-service';
+import { startCashfreeNativeCheckout } from '@/services/cashfree-service';
 import { useCart } from '@/state/cart-context';
 
 export default function OrderConfirmationScreen() {
@@ -26,8 +26,8 @@ export default function OrderConfirmationScreen() {
   const {
     getOrderById,
     orders,
-    startRazorpayCheckout,
-    verifyRazorpayPayment,
+    startCashfreeCheckout,
+    verifyCashfreePayment,
     syncPaymentStatus,
   } = useCart();
   const [isChecking, setIsChecking] = useState(false);
@@ -58,22 +58,24 @@ export default function OrderConfirmationScreen() {
   }
 
   const statusMeta = ORDER_STATUS_META[order.status];
+  const isOnlineOrder =
+    order.paymentMethod === 'CASHFREE' || order.paymentMethod === 'RAZORPAY';
   const isUnpaidPending =
     order.status === 'PAYMENT_PENDING' ||
-    (order.paymentMethod === 'RAZORPAY' && order.paymentStatus !== 'CAPTURED' && order.paymentStatus !== 'REFUNDED');
+    (isOnlineOrder && order.paymentStatus !== 'CAPTURED' && order.paymentStatus !== 'REFUNDED');
   const isPaid =
     order.paymentStatus === 'CAPTURED' ||
     order.paymentStatus === 'COLLECTED_AT_COUNTER';
   const paymentBadgeLabel =
     PAYMENT_STATUS_META[order.paymentStatus]?.shortLabel ??
-    (order.paymentMethod === 'RAZORPAY' ? 'Pending' : 'Pay at Counter');
+    (isOnlineOrder ? 'Pending' : 'Pay at Counter');
 
   const handleRetryPayment = async () => {
     if (isChecking) return;
     setIsChecking(true);
     setStatusError(null);
     try {
-      const created = await startRazorpayCheckout({
+      const created = await startCashfreeCheckout({
         retryOrderId: order.id,
         forceNewAttempt: order.paymentStatus === 'FAILED',
       });
@@ -85,24 +87,20 @@ export default function OrderConfirmationScreen() {
         await syncPaymentStatus(order.id);
         return;
       }
-      const checkout = await openRazorpayNativeCheckout({
-        razorpayKeyId: created.razorpayKeyId,
-        razorpayOrderId: created.razorpayOrderId,
-        amountPaise: created.amountPaise,
-        orderNumber: created.orderNumber,
-        canteenName: order.canteenName,
-        prefill: created.prefill,
+      const { promise } = startCashfreeNativeCheckout({
+        cfOrderId: created.cf_order_id,
+        paymentSessionId: created.payment_session_id,
+        environment: created.environment,
       });
+      const checkout = await promise;
       if (!checkout.ok) {
         await syncPaymentStatus(order.id);
         setStatusError(checkout.message);
         return;
       }
-      const verified = await verifyRazorpayPayment({
+      const verified = await verifyCashfreePayment({
         orderId: order.id,
-        razorpayOrderId: checkout.razorpayOrderId,
-        razorpayPaymentId: checkout.razorpayPaymentId,
-        razorpaySignature: checkout.razorpaySignature,
+        cfOrderId: checkout.cfOrderId || created.cf_order_id,
       });
       if (!verified.ok) {
         setStatusError(verified.message);
@@ -151,7 +149,7 @@ export default function OrderConfirmationScreen() {
         </Text>
         <Text style={styles.headerSub}>
           {isUnpaidPending
-            ? 'Your order will only be sent to the canteen kitchen once Razorpay payment is verified and captured.'
+            ? 'Your order will only be sent to the canteen kitchen once Cashfree online payment is verified and captured.'
             : order.isLiveOrder
               ? 'Payment verified! Your order is in the canteen queue. Show your pickup token at the counter when ready.'
               : 'Dev preview order recorded locally for this session.'}
@@ -172,7 +170,7 @@ export default function OrderConfirmationScreen() {
         {isUnpaidPending ? (
           <View style={styles.pendingRecoveryCard}>
             <Text style={styles.pendingRecoveryTitle}>
-              Complete or Verify Your Razorpay Payment
+              Complete or Verify Your Online Payment
             </Text>
             <Text style={styles.pendingRecoveryDesc}>
               Order {order.orderNumber} is not yet in the kitchen queue. Tap Retry Payment to finish checkout, or Refresh Status if you already completed UPI/card payment.
@@ -281,7 +279,17 @@ export default function OrderConfirmationScreen() {
               </Text>
             </View>
           </View>
-          {order.activeRazorpayPaymentId ? (
+          {order.activeCfPaymentId ? (
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Cashfree Ref</Text>
+              <Text style={styles.detailMono}>{order.activeCfPaymentId}</Text>
+            </View>
+          ) : order.activeCfOrderId ? (
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Cashfree Order</Text>
+              <Text style={styles.detailMono}>{order.activeCfOrderId}</Text>
+            </View>
+          ) : order.activeRazorpayPaymentId ? (
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>Razorpay Ref</Text>
               <Text style={styles.detailMono}>{order.activeRazorpayPaymentId}</Text>

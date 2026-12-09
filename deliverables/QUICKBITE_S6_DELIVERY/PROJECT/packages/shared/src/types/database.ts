@@ -528,6 +528,9 @@ export type Database = {
       orders: {
         Row: {
           accepted_at: string | null
+          active_cf_order_id: string | null
+          active_cf_payment_id: string | null
+          active_payment_session_id: string | null
           active_razorpay_order_id: string | null
           active_razorpay_payment_id: string | null
           cancellation_reason: string | null
@@ -561,6 +564,9 @@ export type Database = {
         ComputedFields: never
         Insert: {
           accepted_at?: string | null
+          active_cf_order_id?: string | null
+          active_cf_payment_id?: string | null
+          active_payment_session_id?: string | null
           active_razorpay_order_id?: string | null
           active_razorpay_payment_id?: string | null
           cancellation_reason?: string | null
@@ -593,6 +599,9 @@ export type Database = {
         }
         Update: {
           accepted_at?: string | null
+          active_cf_order_id?: string | null
+          active_cf_payment_id?: string | null
+          active_payment_session_id?: string | null
           active_razorpay_order_id?: string | null
           active_razorpay_payment_id?: string | null
           cancellation_reason?: string | null
@@ -654,16 +663,20 @@ export type Database = {
           authorized_at: string | null
           canteen_id: string
           captured_at: string | null
+          cf_order_id: string | null
+          cf_payment_id: string | null
           created_at: string
           currency: string
           failed_at: string | null
           failure_code: string | null
           failure_reason: string | null
+          gateway_environment: string | null
           id: string
           order_id: string
           payment_method_detail: string | null
+          payment_session_id: string | null
           provider: string
-          razorpay_order_id: string
+          razorpay_order_id: string | null
           razorpay_payment_id: string | null
           razorpay_signature: string | null
           refunded_at: string | null
@@ -679,16 +692,20 @@ export type Database = {
           authorized_at?: string | null
           canteen_id: string
           captured_at?: string | null
+          cf_order_id?: string | null
+          cf_payment_id?: string | null
           created_at?: string
           currency?: string
           failed_at?: string | null
           failure_code?: string | null
           failure_reason?: string | null
+          gateway_environment?: string | null
           id?: string
           order_id: string
           payment_method_detail?: string | null
+          payment_session_id?: string | null
           provider?: string
-          razorpay_order_id: string
+          razorpay_order_id?: string | null
           razorpay_payment_id?: string | null
           razorpay_signature?: string | null
           refunded_at?: string | null
@@ -703,16 +720,20 @@ export type Database = {
           authorized_at?: string | null
           canteen_id?: string
           captured_at?: string | null
+          cf_order_id?: string | null
+          cf_payment_id?: string | null
           created_at?: string
           currency?: string
           failed_at?: string | null
           failure_code?: string | null
           failure_reason?: string | null
+          gateway_environment?: string | null
           id?: string
           order_id?: string
           payment_method_detail?: string | null
+          payment_session_id?: string | null
           provider?: string
-          razorpay_order_id?: string
+          razorpay_order_id?: string | null
           razorpay_payment_id?: string | null
           razorpay_signature?: string | null
           refunded_at?: string | null
@@ -747,6 +768,8 @@ export type Database = {
       }
       payment_webhook_events: {
         Row: {
+          cf_order_id: string | null
+          cf_payment_id: string | null
           created_at: string
           event_id: string
           event_type: string
@@ -763,6 +786,8 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          cf_order_id?: string | null
+          cf_payment_id?: string | null
           created_at?: string
           event_id: string
           event_type: string
@@ -778,6 +803,8 @@ export type Database = {
           razorpay_payment_id?: string | null
         }
         Update: {
+          cf_order_id?: string | null
+          cf_payment_id?: string | null
           created_at?: string
           event_id?: string
           event_type?: string
@@ -939,6 +966,17 @@ export type Database = {
         Returns: Json
       }
       current_user_role: { Args: Record<PropertyKey, never>; Returns: string }
+      finalize_cashfree_payment_capture: {
+        Args: {
+          p_amount_paise: number
+          p_cf_order_id: string
+          p_cf_payment_id: string
+          p_order_id: string
+          p_payment_method_detail?: string
+          p_verified_via?: string
+        }
+        Returns: Json
+      }
       finalize_razorpay_payment_capture: {
         Args: {
           p_amount_paise: number
@@ -970,6 +1008,9 @@ export type Database = {
         Args: { p_order_id: string }
         Returns: {
           accepted_at: string | null
+          active_cf_order_id: string | null
+          active_cf_payment_id: string | null
+          active_payment_session_id: string | null
           active_razorpay_order_id: string | null
           active_razorpay_payment_id: string | null
           cancellation_reason: string | null
@@ -1016,6 +1057,19 @@ export type Database = {
         }
         Returns: Json
       }
+      record_cashfree_payment_state: {
+        Args: {
+          p_cf_order_id: string
+          p_cf_payment_id?: string
+          p_failure_code?: string
+          p_failure_reason?: string
+          p_order_id: string
+          p_payment_method_detail?: string
+          p_target_payment_status: string
+          p_verified_via?: string
+        }
+        Returns: Json
+      }
       record_razorpay_payment_state: {
         Args: {
           p_failure_code?: string
@@ -1038,6 +1092,9 @@ export type Database = {
         }
         Returns: {
           accepted_at: string | null
+          active_cf_order_id: string | null
+          active_cf_payment_id: string | null
+          active_payment_session_id: string | null
           active_razorpay_order_id: string | null
           active_razorpay_payment_id: string | null
           cancellation_reason: string | null

@@ -70,7 +70,13 @@ export function OrderCard({
   const isCompleted = order.status === 'COMPLETED';
   const isCancelledOrRejected =
     order.status === 'CANCELLED' || order.status === 'REJECTED';
+  const isCashfreeOrder = order.paymentMethod === 'CASHFREE';
   const isRazorpayOrder = order.paymentMethod === 'RAZORPAY';
+  const isOnlineOrder = isCashfreeOrder || isRazorpayOrder;
+  const activeGatewayPaymentId =
+    order.activeCfPaymentId ?? order.activeRazorpayPaymentId;
+  const activeGatewayOrderId =
+    order.activeCfOrderId ?? order.activeRazorpayOrderId;
   const isCounterOrder = order.paymentMethod === 'PAY_AT_COUNTER';
   const isCounterPaymentPending =
     isCounterOrder && order.paymentStatus === 'PENDING';
@@ -160,11 +166,15 @@ export function OrderCard({
           <div className="order-card__payment-badges">
             <span
               className={`payment-method-chip ${
-                isRazorpayOrder
+                isOnlineOrder
                   ? 'payment-method-chip--online'
                   : 'payment-method-chip--counter'
               }`}>
-              {isRazorpayOrder ? 'Online (Razorpay)' : 'Pay at Counter'}
+              {isCashfreeOrder
+                ? 'Online (Cashfree)'
+                : isRazorpayOrder
+                  ? 'Online (Razorpay)'
+                  : 'Pay at Counter'}
             </span>
             <span
               className={`payment-badge payment-badge--${order.paymentStatus.toLowerCase()}`}
@@ -175,16 +185,17 @@ export function OrderCard({
         </div>
       </div>
 
-      {(order.activeRazorpayPaymentId || order.activeRazorpayOrderId) && (
+      {(activeGatewayPaymentId || activeGatewayOrderId) && (
         <div className="order-card__payment-ref">
-          {order.activeRazorpayPaymentId && (
+          {activeGatewayPaymentId && (
             <span className="order-card__ref-item">
-              Pay ID: <code>{order.activeRazorpayPaymentId}</code>
+              Pay ID: <code>{activeGatewayPaymentId}</code>
             </span>
           )}
-          {order.activeRazorpayOrderId && (
+          {activeGatewayOrderId && (
             <span className="order-card__ref-item">
-              RZP Order: <code>{order.activeRazorpayOrderId}</code>
+              {isCashfreeOrder ? 'CF Order' : 'RZP Order'}:{' '}
+              <code>{activeGatewayOrderId}</code>
             </span>
           )}
         </div>

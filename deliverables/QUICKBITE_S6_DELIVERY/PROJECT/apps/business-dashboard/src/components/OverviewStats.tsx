@@ -66,7 +66,7 @@ export function OverviewStats({ counts }: OverviewStatsProps) {
               Online Revenue (Verified)
             </span>
             <p className="revenue-card__sub">
-              Captured Razorpay online payments
+              Captured online payments
             </p>
           </div>
           <strong
@@ -112,7 +112,7 @@ export function OverviewStats({ counts }: OverviewStatsProps) {
           <div>
             <span className="revenue-card__label">Refunded Online</span>
             <p className="revenue-card__sub">
-              Cancelled or rejected Razorpay refunds
+              Cancelled or rejected online refunds
             </p>
           </div>
           <strong

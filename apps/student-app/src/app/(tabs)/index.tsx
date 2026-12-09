@@ -705,7 +705,7 @@ export default function HomeScreen() {
 
         <Text style={styles.disclaimerText}>
           {isLiveCatalog
-            ? 'Live campus canteen menus • Pay at Counter pilot'
+            ? 'Live campus canteen menus • Online Cashfree payments pilot'
             : 'Sample campus catalog & estimated pickup times for dev preview only.'}
         </Text>
       </ScrollView>

@@ -85,7 +85,11 @@ function OrderCard({ order }: { order: PlacedOrder }) {
 
   const paymentShortLabel =
     PAYMENT_STATUS_META[order.paymentStatus]?.shortLabel ??
-    (order.paymentMethod === 'RAZORPAY' ? 'Razorpay' : 'Pay at Counter');
+    (order.paymentMethod === 'CASHFREE'
+      ? 'Cashfree Online'
+      : order.paymentMethod === 'RAZORPAY'
+        ? 'Razorpay Online'
+        : 'Pay at Counter');
 
   return (
     <Pressable

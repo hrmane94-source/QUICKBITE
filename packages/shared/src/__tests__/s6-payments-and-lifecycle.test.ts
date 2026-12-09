@@ -4,7 +4,7 @@ import {
   canCancelOrder,
   canStaffAdvanceOrder,
   canTransitionOrderStatus,
-  createRazorpayOrderInputSchema,
+  createCashfreeOrderInputSchema,
   formatPaiseToInr,
   isOrderVisibleInKitchenQueue,
   PAYMENT_STATUS_META,
@@ -12,34 +12,40 @@ import {
   QUICKBITE_FLAME_PALETTE,
   QUICKBITE_SEMANTIC_PALETTE,
   SERVER_PAYMENT_STATUSES,
-  verifyRazorpayPaymentInputSchema,
+  verifyCashfreePaymentInputSchema,
 } from '../index';
 import {
+  cashfreeRupeesToPaise,
   constantTimeEqual,
-  hmacSha256Hex,
-  verifyRazorpayCheckoutSignature,
-  verifyRazorpayWebhookSignature,
-} from '../../../../supabase/functions/_shared/razorpay';
+  hmacSha256Base64,
+  normalizeCashfreeEnv,
+  paiseToCashfreeRupees,
+  paiseToCashfreeRupeeString,
+  resolveCashfreeBaseUrl,
+  verifyCashfreeWebhookSignature,
+} from '../../../../supabase/functions/_shared/cashfree';
 
-describe('S6 Shared Order & Payment Contracts', () => {
-  it('excludes unpaid or PAYMENT_PENDING Razorpay orders from kitchen queue visibility', () => {
-    expect(isOrderVisibleInKitchenQueue('PAYMENT_PENDING', 'RAZORPAY', 'PENDING')).toBe(false);
-    expect(isOrderVisibleInKitchenQueue('PAYMENT_PENDING', 'RAZORPAY', 'AUTHORIZED')).toBe(false);
-    expect(isOrderVisibleInKitchenQueue('PAYMENT_PENDING', 'RAZORPAY', 'FAILED')).toBe(false);
-    expect(isOrderVisibleInKitchenQueue('PLACED', 'RAZORPAY', 'PENDING')).toBe(false);
-    expect(isOrderVisibleInKitchenQueue('PLACED', 'RAZORPAY', 'AUTHORIZED')).toBe(false);
+describe('S6 Shared Order & Payment Contracts (Cashfree)', () => {
+  it('excludes unpaid or PAYMENT_PENDING Cashfree & historical Razorpay orders from kitchen queue visibility', () => {
+    expect(isOrderVisibleInKitchenQueue('PAYMENT_PENDING', 'CASHFREE', 'PENDING')).toBe(false);
+    expect(isOrderVisibleInKitchenQueue('PAYMENT_PENDING', 'CASHFREE', 'AUTHORIZED')).toBe(false);
+    expect(isOrderVisibleInKitchenQueue('PAYMENT_PENDING', 'CASHFREE', 'FAILED')).toBe(false);
+    expect(isOrderVisibleInKitchenQueue('PLACED', 'CASHFREE', 'PENDING')).toBe(false);
+    expect(isOrderVisibleInKitchenQueue('PLACED', 'CASHFREE', 'AUTHORIZED')).toBe(false);
+    expect(isOrderVisibleInKitchenQueue('PLACED', 'CASHFREE', 'CAPTURED')).toBe(true);
+    expect(isOrderVisibleInKitchenQueue('CANCELLED', 'CASHFREE', 'REFUNDED')).toBe(true);
     expect(isOrderVisibleInKitchenQueue('PLACED', 'RAZORPAY', 'CAPTURED')).toBe(true);
-    expect(isOrderVisibleInKitchenQueue('CANCELLED', 'RAZORPAY', 'REFUNDED')).toBe(true);
     expect(isOrderVisibleInKitchenQueue('COMPLETED', 'PAY_AT_COUNTER', 'COLLECTED_AT_COUNTER')).toBe(true);
   });
 
   it('prevents canteen staff from advancing unpaid online orders', () => {
-    expect(canStaffAdvanceOrder('PAYMENT_PENDING', 'RAZORPAY', 'PENDING').ok).toBe(false);
-    expect(canStaffAdvanceOrder('PLACED', 'RAZORPAY', 'PENDING').ok).toBe(false);
-    expect(canStaffAdvanceOrder('PLACED', 'RAZORPAY', 'AUTHORIZED').ok).toBe(false);
-    expect(canStaffAdvanceOrder('PLACED', 'RAZORPAY', 'FAILED').ok).toBe(false);
+    expect(canStaffAdvanceOrder('PAYMENT_PENDING', 'CASHFREE', 'PENDING').ok).toBe(false);
+    expect(canStaffAdvanceOrder('PLACED', 'CASHFREE', 'PENDING').ok).toBe(false);
+    expect(canStaffAdvanceOrder('PLACED', 'CASHFREE', 'AUTHORIZED').ok).toBe(false);
+    expect(canStaffAdvanceOrder('PLACED', 'CASHFREE', 'FAILED').ok).toBe(false);
+    expect(canStaffAdvanceOrder('PLACED', 'CASHFREE', 'CAPTURED').ok).toBe(true);
+    expect(canStaffAdvanceOrder('COMPLETED', 'CASHFREE', 'CAPTURED').ok).toBe(false);
     expect(canStaffAdvanceOrder('PLACED', 'RAZORPAY', 'CAPTURED').ok).toBe(true);
-    expect(canStaffAdvanceOrder('COMPLETED', 'RAZORPAY', 'CAPTURED').ok).toBe(false);
   });
 
   it('does not allow staff FSM transitions out of PAYMENT_PENDING directly', () => {
@@ -49,8 +55,8 @@ describe('S6 Shared Order & Payment Contracts', () => {
     expect(canCancelOrder('PAYMENT_PENDING')).toBe(true);
   });
 
-  it('enforces online-only Razorpay active pilot method and full payment lifecycle metadata', () => {
-    expect(PILOT_ACTIVE_PAYMENT_METHODS).toEqual(['RAZORPAY']);
+  it('enforces online-only Cashfree active pilot method and full payment lifecycle metadata', () => {
+    expect(PILOT_ACTIVE_PAYMENT_METHODS).toEqual(['CASHFREE']);
     expect(SERVER_PAYMENT_STATUSES).toEqual([
       'PENDING',
       'AUTHORIZED',
@@ -61,31 +67,30 @@ describe('S6 Shared Order & Payment Contracts', () => {
       'CANCELLED',
     ]);
     expect(PAYMENT_STATUS_META.CAPTURED.isSettled).toBe(true);
+    expect(PAYMENT_STATUS_META.CAPTURED.label).toBe('Paid Online via Cashfree');
     expect(PAYMENT_STATUS_META.AUTHORIZED.isSettled).toBe(false);
     expect(PAYMENT_STATUS_META.REFUNDED.isSettled).toBe(false);
     expect(formatPaiseToInr(7050)).toBe('₹70.50');
   });
 
-  it('validates createRazorpayOrderInputSchema without accepting client totals', () => {
-    const validNew = createRazorpayOrderInputSchema.safeParse({
+  it('validates createCashfreeOrderInputSchema and verifyCashfreePaymentInputSchema without accepting client totals', () => {
+    const validNew = createCashfreeOrderInputSchema.safeParse({
       canteenId: '22222222-2222-4222-8222-222222222205',
       items: [{ menuItemId: '33333333-3333-4333-8333-333333333301', quantity: 2 }],
       idempotencyKey: 'idem-key-123456',
     });
     expect(validNew.success).toBe(true);
 
-    const invalidQty = createRazorpayOrderInputSchema.safeParse({
+    const invalidQty = createCashfreeOrderInputSchema.safeParse({
       canteenId: '22222222-2222-4222-8222-222222222205',
       items: [{ menuItemId: '33333333-3333-4333-8333-333333333301', quantity: 11 }],
       idempotencyKey: 'idem-key-123456',
     });
     expect(invalidQty.success).toBe(false);
 
-    const validVerify = verifyRazorpayPaymentInputSchema.safeParse({
+    const validVerify = verifyCashfreePaymentInputSchema.safeParse({
       orderId: '11111111-1111-4111-8111-111111111111',
-      razorpayOrderId: 'order_Test12345',
-      razorpayPaymentId: 'pay_Test12345',
-      razorpaySignature: '0123456789abcdef0123456789abcdef',
+      cfOrderId: 'qb_11111111111141118111_a1',
     });
     expect(validVerify.success).toBe(true);
   });
@@ -98,78 +103,83 @@ describe('S6 Shared Order & Payment Contracts', () => {
   });
 });
 
-describe('S6 Razorpay HMAC-SHA256 & Signature Verification', () => {
-  it('verifies valid Razorpay Checkout HMAC-SHA256 signature and rejects tampered signatures', async () => {
-    const keySecret = 'test_secret_unit_only_123';
-    const orderId = 'order_QbTestOrder001';
-    const paymentId = 'pay_QbTestPayment001';
-    const expectedSig = await hmacSha256Hex(keySecret, `${orderId}|${paymentId}`);
+describe('S6 Cashfree Currency Conversion, Environments & Webhook Verification', () => {
+  it('converts integer paise to 2-decimal INR and back cleanly without float drift', () => {
+    expect(paiseToCashfreeRupeeString(5000)).toBe('50.00');
+    expect(paiseToCashfreeRupeeString(7050)).toBe('70.50');
+    expect(paiseToCashfreeRupeeString(1999)).toBe('19.99');
+    expect(paiseToCashfreeRupees(7050)).toBe(70.5);
+    expect(cashfreeRupeesToPaise(19.99)).toBe(1999);
+    expect(cashfreeRupeesToPaise('70.50')).toBe(7050);
 
-    expect(
-      await verifyRazorpayCheckoutSignature({
-        razorpayOrderId: orderId,
-        razorpayPaymentId: paymentId,
-        razorpaySignature: expectedSig,
-        keySecret,
-      })
-    ).toBe(true);
-
-    expect(
-      await verifyRazorpayCheckoutSignature({
-        razorpayOrderId: orderId,
-        razorpayPaymentId: paymentId,
-        razorpaySignature: expectedSig.replace(/^./, expectedSig[0] === 'a' ? 'b' : 'a'),
-        keySecret,
-      })
-    ).toBe(false);
-
-    expect(
-      await verifyRazorpayCheckoutSignature({
-        razorpayOrderId: 'order_Different',
-        razorpayPaymentId: paymentId,
-        razorpaySignature: expectedSig,
-        keySecret,
-      })
-    ).toBe(false);
+    expect(normalizeCashfreeEnv(undefined)).toBe('sandbox');
+    expect(normalizeCashfreeEnv('SANDBOX')).toBe('sandbox');
+    expect(normalizeCashfreeEnv('production')).toBe('production');
+    expect(resolveCashfreeBaseUrl('sandbox')).toBe('https://sandbox.cashfree.com/pg');
+    expect(resolveCashfreeBaseUrl('production')).toBe('https://api.cashfree.com/pg');
   });
 
-  it('verifies Razorpay Webhook raw body signature and rejects modified payloads', async () => {
-    const webhookSecret = 'whsec_test_unit_only_999';
+  it('verifies Cashfree webhook Base64(HMAC-SHA256(timestamp + rawBody, secret)) and rejects tampered signatures', async () => {
+    const secretKey = 'cfsk_ma_test_unit_only_secret_123';
+    const timestamp = '1733749000000';
     const rawBody = JSON.stringify({
-      event: 'payment.captured',
-      payload: {
+      type: 'PAYMENT_SUCCESS_WEBHOOK',
+      event_time: '2026-12-09T13:00:00+05:30',
+      data: {
+        order: {
+          order_id: 'qb_11111111111141118111_a1',
+          order_amount: 50.0,
+          order_currency: 'INR',
+        },
         payment: {
-          entity: {
-            id: 'pay_WhTest123',
-            order_id: 'order_WhTest123',
-            amount: 5000,
-            currency: 'INR',
-            status: 'captured',
-          },
+          cf_payment_id: 'cf_pay_987654321',
+          payment_status: 'SUCCESS',
+          payment_amount: 50.0,
+          payment_currency: 'INR',
+          payment_group: 'upi',
         },
       },
     });
-    const validSig = await hmacSha256Hex(webhookSecret, rawBody);
+
+    const validSignature = await hmacSha256Base64(secretKey, `${timestamp}${rawBody}`);
 
     expect(
-      await verifyRazorpayWebhookSignature({
+      await verifyCashfreeWebhookSignature({
+        timestamp,
         rawBody,
-        headerSignature: validSig,
-        webhookSecret,
+        signature: validSignature,
+        secretKey,
       })
     ).toBe(true);
 
-    // Amount tampered in raw body must fail signature check
-    const tamperedBody = rawBody.replace('5000', '100');
     expect(
-      await verifyRazorpayWebhookSignature({
-        rawBody: tamperedBody,
-        headerSignature: validSig,
-        webhookSecret,
+      await verifyCashfreeWebhookSignature({
+        timestamp,
+        rawBody: rawBody.replace('50', '500'),
+        signature: validSignature,
+        secretKey,
       })
     ).toBe(false);
 
-    expect(constantTimeEqual('abc', 'abcd')).toBe(false);
-    expect(constantTimeEqual('abc', 'abc')).toBe(true);
+    expect(
+      await verifyCashfreeWebhookSignature({
+        timestamp: '1733749000001',
+        rawBody,
+        signature: validSignature,
+        secretKey,
+      })
+    ).toBe(false);
+
+    expect(
+      await verifyCashfreeWebhookSignature({
+        timestamp,
+        rawBody,
+        signature: '',
+        secretKey,
+      })
+    ).toBe(false);
+
+    expect(constantTimeEqual('abc=', 'abc=')).toBe(true);
+    expect(constantTimeEqual('abc=', 'abcd')).toBe(false);
   });
 });

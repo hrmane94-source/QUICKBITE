@@ -32,7 +32,7 @@
           "imageWidth": 140
         }
       ],
-      "./plugins/with-razorpay-android"
+      "./plugins/with-cashfree-android"
     ],
     "experiments": {
       "typedRoutes": true,

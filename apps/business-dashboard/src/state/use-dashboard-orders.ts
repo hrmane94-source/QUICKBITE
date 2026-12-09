@@ -4,6 +4,7 @@ import {
   canTransitionOrderStatus,
   type Database,
   formatPaiseToInr,
+  isOnlinePaymentMethod,
   isOrderVisibleInKitchenQueue,
   ORDER_NEXT_STATUS,
   ORDER_STATUS_META,
@@ -61,6 +62,8 @@ export interface DashboardOrder {
   status: CanonicalOrderStatus;
   paymentMethod: string;
   paymentStatus: ServerPaymentStatus;
+  activeCfOrderId: string | null;
+  activeCfPaymentId: string | null;
   activeRazorpayOrderId: string | null;
   activeRazorpayPaymentId: string | null;
   paidAt: string | null;
@@ -157,6 +160,8 @@ function mapOrderRow(
     status: row.status as CanonicalOrderStatus,
     paymentMethod: row.payment_method,
     paymentStatus: row.payment_status as ServerPaymentStatus,
+    activeCfOrderId: row.active_cf_order_id,
+    activeCfPaymentId: row.active_cf_payment_id,
     activeRazorpayOrderId: row.active_razorpay_order_id,
     activeRazorpayPaymentId: row.active_razorpay_payment_id,
     paidAt: row.paid_at,
@@ -360,8 +365,9 @@ export function useDashboardOrders(canteenId: string | null) {
     void fetchOrders('initial');
 
     setRealtimeStatus('connecting');
+    const bizChannelName = `business-orders:${canteenId}:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     const channel = supabase
-      .channel(`business-orders:${canteenId}`)
+      .channel(bizChannelName)
       .on(
         'postgres_changes',
         {
@@ -473,7 +479,7 @@ export function useDashboardOrders(canteenId: string | null) {
       }
 
       if (
-        order.paymentMethod === 'RAZORPAY' &&
+        isOnlinePaymentMethod(order.paymentMethod) &&
         order.paymentStatus === 'CAPTURED'
       ) {
         onlineRevenuePaise += order.totalPaise;
@@ -564,7 +570,7 @@ export function useDashboardOrders(canteenId: string | null) {
       ) {
         setFeedback({
           kind: 'error',
-          message: `Token ${target.pickupToken} is an online Razorpay order and cannot be marked as cash collected.`,
+          message: `Token ${target.pickupToken} is an online order and cannot be marked as cash collected.`,
         });
         return false;
       }
@@ -688,7 +694,7 @@ export function useDashboardOrders(canteenId: string | null) {
       if (target.paymentMethod !== 'PAY_AT_COUNTER') {
         setFeedback({
           kind: 'error',
-          message: `Token ${target.pickupToken} is an online Razorpay order — counter cash collection is not allowed.`,
+          message: `Token ${target.pickupToken} is an online order — counter cash collection is not allowed.`,
         });
         return false;
       }

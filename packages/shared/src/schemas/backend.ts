@@ -10,8 +10,8 @@ export const USER_ROLES = [
 export const userRoleSchema = z.enum(USER_ROLES);
 export type UserRole = z.infer<typeof userRoleSchema>;
 
-export const PAYMENT_METHODS = ['RAZORPAY', 'PAY_AT_COUNTER'] as const;
-export const PILOT_ACTIVE_PAYMENT_METHODS = ['RAZORPAY'] as const;
+export const PAYMENT_METHODS = ['CASHFREE', 'RAZORPAY', 'PAY_AT_COUNTER'] as const;
+export const PILOT_ACTIVE_PAYMENT_METHODS = ['CASHFREE'] as const;
 export const PILOT_PAYMENT_METHODS = PAYMENT_METHODS;
 
 export const paymentMethodServerSchema = z.enum(PAYMENT_METHODS);
@@ -19,7 +19,11 @@ export const pilotPaymentMethodSchema = paymentMethodServerSchema;
 export type PaymentMethodServer = z.infer<typeof paymentMethodServerSchema>;
 export type PilotPaymentMethod = PaymentMethodServer;
 
-export const RAZORPAY_PAYMENT_LIFECYCLE_STATUSES = [
+export const CASHFREE_ENVIRONMENTS = ['sandbox', 'production'] as const;
+export const cashfreeEnvironmentSchema = z.enum(CASHFREE_ENVIRONMENTS);
+export type CashfreeEnvironment = z.infer<typeof cashfreeEnvironmentSchema>;
+
+export const ONLINE_PAYMENT_LIFECYCLE_STATUSES = [
   'PENDING',
   'AUTHORIZED',
   'CAPTURED',
@@ -27,10 +31,14 @@ export const RAZORPAY_PAYMENT_LIFECYCLE_STATUSES = [
   'REFUNDED',
 ] as const;
 
-export const razorpayLifecycleStatusSchema = z.enum(
-  RAZORPAY_PAYMENT_LIFECYCLE_STATUSES
+export const RAZORPAY_PAYMENT_LIFECYCLE_STATUSES = ONLINE_PAYMENT_LIFECYCLE_STATUSES;
+
+export const cashfreeLifecycleStatusSchema = z.enum(
+  ONLINE_PAYMENT_LIFECYCLE_STATUSES
 );
-export type RazorpayLifecycleStatus = z.infer<typeof razorpayLifecycleStatusSchema>;
+export const razorpayLifecycleStatusSchema = cashfreeLifecycleStatusSchema;
+export type CashfreeLifecycleStatus = z.infer<typeof cashfreeLifecycleStatusSchema>;
+export type RazorpayLifecycleStatus = CashfreeLifecycleStatus;
 
 export const SERVER_PAYMENT_STATUSES = [
   'PENDING',
@@ -64,7 +72,7 @@ export const PAYMENT_STATUS_META: Record<
     isSettled: false,
   },
   CAPTURED: {
-    label: 'Paid Online via Razorpay',
+    label: 'Paid Online via Cashfree',
     shortLabel: 'Paid Online',
     isSettled: true,
   },
@@ -97,7 +105,7 @@ export const placeOrderRpcItemSchema = z.object({
 
 export type PlaceOrderRpcItem = z.infer<typeof placeOrderRpcItemSchema>;
 
-export const createRazorpayOrderInputSchema = z.union([
+export const createCashfreeOrderInputSchema = z.union([
   z.object({
     canteenId: z.string().uuid('Invalid canteen ID'),
     items: z
@@ -113,19 +121,17 @@ export const createRazorpayOrderInputSchema = z.union([
   }),
 ]);
 
-export type CreateRazorpayOrderInput = z.infer<
-  typeof createRazorpayOrderInputSchema
+export type CreateCashfreeOrderInput = z.infer<
+  typeof createCashfreeOrderInputSchema
 >;
 
-export const verifyRazorpayPaymentInputSchema = z.object({
+export const verifyCashfreePaymentInputSchema = z.object({
   orderId: z.string().uuid('Invalid order ID'),
-  razorpayOrderId: z.string().trim().min(5).max(100),
-  razorpayPaymentId: z.string().trim().min(5).max(100),
-  razorpaySignature: z.string().trim().min(16).max(200),
+  cfOrderId: z.string().trim().min(3).max(120).optional(),
 });
 
-export type VerifyRazorpayPaymentInput = z.infer<
-  typeof verifyRazorpayPaymentInputSchema
+export type VerifyCashfreePaymentInput = z.infer<
+  typeof verifyCashfreePaymentInputSchema
 >;
 
 export const getPaymentStatusInputSchema = z.object({

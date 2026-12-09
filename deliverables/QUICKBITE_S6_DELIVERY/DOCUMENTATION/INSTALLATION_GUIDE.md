@@ -2,7 +2,7 @@
 
 ## 1. Installing the Standalone Android Testing APK
 
-- **APK File:** `APK/QuickBite-Student-Testing.apk` (also provided standalone as `QuickBite-Student-Testing.apk`, size: `108,567,380` bytes / `103.54` MB).
+- **APK File:** `APK/QuickBite-Student-Testing.apk` (also provided standalone as `QuickBite-Student-Testing.apk`, size: `109,551,327` bytes / `104.48` MB).
 - **Application ID:** `com.quickbite.student`
 - **Build Type:** Standalone Android release APK (`assembleRelease`) with embedded Hermes JavaScript bundle and compiled Flame-Red launcher/splash assets, signed with the testing `debug.keystore` so it installs directly without needing Metro running.
 

@@ -26,7 +26,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/app-icon';
 import { ColorTokens, Fonts, Radii } from '@/constants/theme';
-import { openRazorpayNativeCheckout } from '@/services/razorpay-service';
+import { startCashfreeNativeCheckout } from '@/services/cashfree-service';
 import { useAuth } from '@/state/auth-context';
 import { useCart } from '@/state/cart-context';
 
@@ -42,8 +42,8 @@ export default function OrderTrackingScreen() {
     orders,
     isOrdersLoading,
     refreshOrders,
-    startRazorpayCheckout,
-    verifyRazorpayPayment,
+    startCashfreeCheckout,
+    verifyCashfreePayment,
     syncPaymentStatus,
     advanceOrder,
     cancelOrder,
@@ -103,14 +103,16 @@ export default function OrderTrackingScreen() {
 
   const paymentBadgeLabel =
     PAYMENT_STATUS_META[order.paymentStatus]?.shortLabel ??
-    (order.paymentMethod === 'RAZORPAY' ? 'Pending' : 'Pay at Counter');
+    (order.paymentMethod === 'CASHFREE' || order.paymentMethod === 'RAZORPAY'
+      ? 'Pending'
+      : 'Pay at Counter');
 
   const handleRetryOnlinePayment = async () => {
     if (isPaymentBusy || !isPaymentPending) return;
     setIsPaymentBusy(true);
     setActionMessage(null);
     try {
-      const created = await startRazorpayCheckout({
+      const created = await startCashfreeCheckout({
         retryOrderId: order.id,
         forceNewAttempt: order.paymentStatus === 'FAILED',
       });
@@ -123,24 +125,20 @@ export default function OrderTrackingScreen() {
         setActionMessage('Payment already verified and captured.');
         return;
       }
-      const checkout = await openRazorpayNativeCheckout({
-        razorpayKeyId: created.razorpayKeyId,
-        razorpayOrderId: created.razorpayOrderId,
-        amountPaise: created.amountPaise,
-        orderNumber: created.orderNumber,
-        canteenName: order.canteenName,
-        prefill: created.prefill,
+      const { promise } = startCashfreeNativeCheckout({
+        cfOrderId: created.cf_order_id,
+        paymentSessionId: created.payment_session_id,
+        environment: created.environment,
       });
+      const checkout = await promise;
       if (!checkout.ok) {
         await syncPaymentStatus(order.id);
         setActionMessage(checkout.message);
         return;
       }
-      const verified = await verifyRazorpayPayment({
+      const verified = await verifyCashfreePayment({
         orderId: order.id,
-        razorpayOrderId: checkout.razorpayOrderId,
-        razorpayPaymentId: checkout.razorpayPaymentId,
-        razorpaySignature: checkout.razorpaySignature,
+        cfOrderId: checkout.cfOrderId || created.cf_order_id,
       });
       if (!verified.ok) {
         setActionMessage(verified.message);
@@ -378,7 +376,7 @@ export default function OrderTrackingScreen() {
           <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>Online Payment Verification</Text>
             <Text style={styles.cancelHelpText}>
-              Unpaid orders are held safely until Razorpay capture is verified. Complete payment below or check status if you already paid.
+              Unpaid orders are held safely until Cashfree capture is verified. Complete payment below or check status if you already paid.
             </Text>
             <View style={styles.simActionsCol}>
               <Pressable
@@ -644,9 +642,11 @@ export default function OrderTrackingScreen() {
             <View style={styles.metaRow}>
               <Text style={styles.metaLabel}>Payment Method</Text>
               <Text style={styles.metaValue}>
-                {order.paymentMethod === 'RAZORPAY'
-                  ? 'Razorpay Online'
-                  : 'Pay at Counter'}
+                {order.paymentMethod === 'CASHFREE'
+                  ? 'Cashfree Online'
+                  : order.paymentMethod === 'RAZORPAY'
+                    ? 'Razorpay Online'
+                    : 'Pay at Counter'}
               </Text>
             </View>
             <View style={styles.metaRow}>
@@ -671,7 +671,17 @@ export default function OrderTrackingScreen() {
                 </Text>
               </View>
             </View>
-            {order.activeRazorpayPaymentId ? (
+            {order.activeCfPaymentId ? (
+              <View style={styles.metaRow}>
+                <Text style={styles.metaLabel}>Cashfree Payment ID</Text>
+                <Text style={styles.orderIdChipText}>{order.activeCfPaymentId}</Text>
+              </View>
+            ) : order.activeCfOrderId ? (
+              <View style={styles.metaRow}>
+                <Text style={styles.metaLabel}>Cashfree Order Ref</Text>
+                <Text style={styles.orderIdChipText}>{order.activeCfOrderId}</Text>
+              </View>
+            ) : order.activeRazorpayPaymentId ? (
               <View style={styles.metaRow}>
                 <Text style={styles.metaLabel}>Razorpay Payment ID</Text>
                 <Text style={styles.orderIdChipText}>{order.activeRazorpayPaymentId}</Text>

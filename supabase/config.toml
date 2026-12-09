@@ -3,16 +3,16 @@
 [functions.delete-account]
 verify_jwt = true
 
-[functions.create-razorpay-order]
+[functions.create-cashfree-order]
 verify_jwt = true
 
-[functions.verify-razorpay-payment]
+[functions.verify-cashfree-payment]
 verify_jwt = true
 
 [functions.get-payment-status]
 verify_jwt = true
 
-# Razorpay webhooks authenticate via X-Razorpay-Signature HMAC-SHA256
-# on raw request body rather than Supabase user JWTs.
-[functions.razorpay-webhook]
+# Cashfree webhooks authenticate via x-webhook-signature Base64 HMAC-SHA256
+# on (x-webhook-timestamp + raw request body) rather than Supabase user JWTs.
+[functions.cashfree-webhook]
 verify_jwt = false

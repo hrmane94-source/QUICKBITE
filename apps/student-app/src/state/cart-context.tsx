@@ -10,7 +10,7 @@ import {
   type PrototypeOrderStatus,
   rejectOrderStatus,
   type ServerPaymentStatus,
-  type VerifyRazorpayPaymentInput,
+  type VerifyCashfreePaymentInput,
 } from '@quickbite/shared';
 import React, {
   createContext,
@@ -42,14 +42,14 @@ import {
   normalizeVisualVariant,
 } from '@/services/catalog-service';
 import {
-  type CreateRazorpayOrderResult,
+  type CreateCashfreeOrderResult,
   type EdgeServiceError,
   type GetPaymentStatusResult,
-  invokeCreateRazorpayOrder,
+  invokeCreateCashfreeOrder,
   invokeGetPaymentStatus,
-  invokeVerifyRazorpayPayment,
-  type VerifyRazorpayPaymentResult,
-} from '@/services/razorpay-service';
+  invokeVerifyCashfreePayment,
+  type VerifyCashfreePaymentResult,
+} from '@/services/cashfree-service';
 import { useAuth } from '@/state/auth-context';
 import { cartPersistence } from '@/storage/cart-persistence';
 
@@ -110,6 +110,9 @@ export interface PlacedOrder {
   readonly sharedPaymentType: PaymentMethod;
   readonly paymentStatus: ServerPaymentStatus;
   readonly paymentLabel: string;
+  readonly activeCfOrderId?: string;
+  readonly activeCfPaymentId?: string;
+  readonly activePaymentSessionId?: string;
   readonly activeRazorpayOrderId?: string;
   readonly activeRazorpayPaymentId?: string;
   readonly paidAtIso?: string;
@@ -231,7 +234,9 @@ function normalizeServerPaymentStatus(raw: string): ServerPaymentStatus {
 }
 
 function normalizeServerPaymentMethod(raw: string): SamplePaymentMethod {
-  return raw === 'RAZORPAY' ? 'RAZORPAY' : 'PAY_AT_COUNTER';
+  if (raw === 'CASHFREE') return 'CASHFREE';
+  if (raw === 'RAZORPAY') return 'RAZORPAY';
+  return 'PAY_AT_COUNTER';
 }
 
 function normalizeOrderStatus(raw: string): CanonicalOrderStatus {
@@ -305,9 +310,13 @@ function mapDbOrderRowToPlacedOrder(
     chargesPaise: Math.trunc(row.charges_paise),
     totalPaise: Math.trunc(row.total_paise),
     paymentMethod,
-    sharedPaymentType: paymentMethod === 'RAZORPAY' ? 'upi' : 'cash',
+    sharedPaymentType:
+      paymentMethod === 'CASHFREE' || paymentMethod === 'RAZORPAY' ? 'upi' : 'cash',
     paymentStatus,
     paymentLabel: PAYMENT_STATUS_META[paymentStatus].label,
+    activeCfOrderId: row.active_cf_order_id ?? undefined,
+    activeCfPaymentId: row.active_cf_payment_id ?? undefined,
+    activePaymentSessionId: row.active_payment_session_id ?? undefined,
     activeRazorpayOrderId: row.active_razorpay_order_id ?? undefined,
     activeRazorpayPaymentId: row.active_razorpay_payment_id ?? undefined,
     paidAtIso: row.paid_at ?? undefined,
@@ -631,14 +640,14 @@ interface CartContextValue {
     paymentMethod: SamplePaymentMethod,
     idempotencyKey?: string
   ) => Promise<PlaceOrderResult>;
-  startRazorpayCheckout: (params: {
+  startCashfreeCheckout: (params: {
     idempotencyKey?: string;
     retryOrderId?: string;
     forceNewAttempt?: boolean;
-  }) => Promise<CreateRazorpayOrderResult | EdgeServiceError>;
-  verifyRazorpayPayment: (
-    input: VerifyRazorpayPaymentInput
-  ) => Promise<VerifyRazorpayPaymentResult | EdgeServiceError>;
+  }) => Promise<CreateCashfreeOrderResult | EdgeServiceError>;
+  verifyCashfreePayment: (
+    input: VerifyCashfreePaymentInput
+  ) => Promise<VerifyCashfreePaymentResult | EdgeServiceError>;
   syncPaymentStatus: (
     orderId: string
   ) => Promise<GetPaymentStatusResult | EdgeServiceError>;
@@ -801,8 +810,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
 
+    const channelName = `student-catalog-realtime-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     const channel = supabase
-      .channel('student-catalog-realtime')
+      .channel(channelName)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'canteens' },
@@ -927,8 +937,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
     if (!isSupabaseConfigured || !supabase) return;
 
+    const orderChannelName = `orders-student-${currentUserId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     const channel = supabase
-      .channel(`orders-student-${currentUserId}`)
+      .channel(orderChannelName)
       .on(
         'postgres_changes',
         {
@@ -1254,7 +1265,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   }, [cartCanteen, cartItems.length, menuItemsById, state.quantities]);
 
-  const startRazorpayCheckout = useCallback(
+  const startCashfreeCheckout = useCallback(
     async ({
       idempotencyKey,
       retryOrderId,
@@ -1263,7 +1274,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       idempotencyKey?: string;
       retryOrderId?: string;
       forceNewAttempt?: boolean;
-    }): Promise<CreateRazorpayOrderResult | EdgeServiceError> => {
+    }): Promise<CreateCashfreeOrderResult | EdgeServiceError> => {
       if (!isAuthenticated || !user) {
         return {
           ok: false,
@@ -1292,7 +1303,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           menuItemId: entry.item.id,
           quantity: entry.quantity,
         }));
-        const res = await invokeCreateRazorpayOrder({
+        const res = await invokeCreateCashfreeOrder({
           canteenId: cartCanteen.id,
           items: rpcItems,
           idempotencyKey: idempotencyKey ?? generateIdempotencyKey(),
@@ -1304,7 +1315,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         return res;
       }
 
-      const res = await invokeCreateRazorpayOrder({
+      const res = await invokeCreateCashfreeOrder({
         retryOrderId,
         forceNewAttempt,
       });
@@ -1316,11 +1327,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     [cartCanteen, cartItems, isAuthenticated, refreshOrders, user, validateCartForCheckout]
   );
 
-  const verifyRazorpayPayment = useCallback(
+  const verifyCashfreePayment = useCallback(
     async (
-      input: VerifyRazorpayPaymentInput
-    ): Promise<VerifyRazorpayPaymentResult | EdgeServiceError> => {
-      const res = await invokeVerifyRazorpayPayment(input);
+      input: VerifyCashfreePaymentInput
+    ): Promise<VerifyCashfreePaymentResult | EdgeServiceError> => {
+      const res = await invokeVerifyCashfreePayment(input);
       if (res.ok) {
         if (res.captured) {
           dispatch({ type: 'CLEAR_CART' });
@@ -1352,7 +1363,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     [refreshOrders]
   );
 
-  // Automatic foreground/reopen recovery for any PAYMENT_PENDING Razorpay orders
+  // Automatic foreground/reopen recovery for any PAYMENT_PENDING online orders
   const ordersRef = useRef(state.orders);
   useEffect(() => {
     ordersRef.current = state.orders;
@@ -1363,7 +1374,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
     const reconcilePending = () => {
       const pendingOnline = ordersRef.current.filter(
-        (o) => o.isLiveOrder && o.paymentMethod === 'RAZORPAY' && o.status === 'PAYMENT_PENDING'
+        (o) =>
+          o.isLiveOrder &&
+          (o.paymentMethod === 'CASHFREE' || o.paymentMethod === 'RAZORPAY') &&
+          o.status === 'PAYMENT_PENDING'
       );
       for (const order of pendingOnline) {
         void syncPaymentStatus(order.id);
@@ -1389,14 +1403,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       if (paymentMethod !== 'PAY_AT_COUNTER') {
         return {
           ok: false,
-          reason: 'Online orders must complete verified Razorpay checkout.',
+          reason: 'Online orders must complete verified Cashfree checkout.',
         };
       }
 
       return {
         ok: false,
         reason:
-          'Pay at Counter is disabled for the pilot. Please pay online with Razorpay.',
+          'Pay at Counter is disabled for the pilot. Please pay online via Cashfree.',
       };
     },
     []
@@ -1596,8 +1610,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       clearCart,
       validateCartForCheckout,
       placeOrder,
-      startRazorpayCheckout,
-      verifyRazorpayPayment,
+      startCashfreeCheckout,
+      verifyCashfreePayment,
       syncPaymentStatus,
       getOrderById,
       advanceOrder,
@@ -1638,8 +1652,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       clearCart,
       validateCartForCheckout,
       placeOrder,
-      startRazorpayCheckout,
-      verifyRazorpayPayment,
+      startCashfreeCheckout,
+      verifyCashfreePayment,
       syncPaymentStatus,
       getOrderById,
       advanceOrder,

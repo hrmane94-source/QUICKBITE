@@ -1,12 +1,14 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import {
+  cashfreeApiRequest,
+  type CashfreeOrderApiResponse,
+  type CashfreePaymentApiResponse,
+  cashfreeRupeesToPaise,
   CORS_HEADERS,
-  getRazorpayGatewayConfig,
+  getCashfreeGatewayConfig,
   jsonError,
-  razorpayApiRequest,
-  type RazorpayPaymentApiResponse,
-} from '../_shared/razorpay.ts';
+} from '../_shared/cashfree.ts';
 
 interface GetPaymentStatusBody {
   orderId?: string;
@@ -106,99 +108,72 @@ Deno.serve(async (req: Request) => {
   let updatedOrder: Record<string, unknown> = orderRow;
   let reconciled = false;
 
-  const gatewayConfig = getRazorpayGatewayConfig();
+  const gatewayConfig = getCashfreeGatewayConfig();
 
-  // Reconcile pending online checkout directly against Razorpay Orders/Payments API on app reopen
+  // Reconcile pending online checkout directly against Cashfree Orders & Payments API on app reopen
   if (
     gatewayConfig &&
-    orderRow.payment_method === 'RAZORPAY' &&
+    orderRow.payment_method === 'CASHFREE' &&
     orderRow.status === 'PAYMENT_PENDING' &&
-    latestAttempt?.razorpay_order_id &&
+    latestAttempt?.cf_order_id &&
     latestAttempt.status !== 'CAPTURED'
   ) {
-    const rzpPaymentsRes = await razorpayApiRequest<{
-      items?: RazorpayPaymentApiResponse[];
-    }>(
+    const cfOrderId = String(latestAttempt.cf_order_id);
+    const cfOrderRes = await cashfreeApiRequest<CashfreeOrderApiResponse>(
       gatewayConfig,
       'GET',
-      `/orders/${encodeURIComponent(latestAttempt.razorpay_order_id)}/payments`
+      `/orders/${encodeURIComponent(cfOrderId)}`
     );
 
-    if (rzpPaymentsRes.ok && Array.isArray(rzpPaymentsRes.data.items)) {
-      const items = rzpPaymentsRes.data.items;
-      const capturedPayment = items.find(
+    const cfPaymentsRes = await cashfreeApiRequest<CashfreePaymentApiResponse[]>(
+      gatewayConfig,
+      'GET',
+      `/orders/${encodeURIComponent(cfOrderId)}/payments`
+    );
+
+    if (
+      cfOrderRes.ok &&
+      cfPaymentsRes.ok &&
+      Array.isArray(cfPaymentsRes.data)
+    ) {
+      const successPayment = cfPaymentsRes.data.find(
         (p) =>
-          p.status === 'captured' &&
-          p.currency === 'INR' &&
-          Number(p.amount) === Number(orderRow.total_paise)
+          String(p.payment_status).toUpperCase() === 'SUCCESS' &&
+          String(p.payment_currency || 'INR').toUpperCase() === 'INR' &&
+          cashfreeRupeesToPaise(p.payment_amount) === Number(orderRow.total_paise)
       );
 
-      if (capturedPayment) {
+      if (
+        String(cfOrderRes.data.order_status).toUpperCase() === 'PAID' &&
+        successPayment?.cf_payment_id
+      ) {
         const { data: finalized } = await adminClient.rpc(
-          'finalize_razorpay_payment_capture',
+          'finalize_cashfree_payment_capture',
           {
             p_order_id: orderId,
-            p_razorpay_order_id: latestAttempt.razorpay_order_id,
-            p_razorpay_payment_id: capturedPayment.id,
-            p_amount_paise: Number(capturedPayment.amount),
+            p_cf_order_id: cfOrderId,
+            p_cf_payment_id: String(successPayment.cf_payment_id),
+            p_amount_paise: Number(orderRow.total_paise),
             p_verified_via: 'STATUS_API',
-            p_payment_method_detail: capturedPayment.method ?? null,
+            p_payment_method_detail: successPayment.payment_group ?? null,
           }
         );
+
         if (finalized) {
-          const fin = finalized as {
-            order: Record<string, unknown>;
-            payment_attempt: Record<string, unknown>;
+          reconciled = true;
+          const payload = finalized as {
+            order?: Record<string, unknown>;
+            payment_attempt?: Record<string, unknown>;
           };
-          updatedOrder = { ...orderRow, ...fin.order };
-          latestAttempt = fin.payment_attempt;
-          reconciled = true;
-        }
-      } else {
-        const authorizedPayment = items.find((p) => p.status === 'authorized');
-        const failedPayment = !authorizedPayment
-          ? items.find((p) => p.status === 'failed')
-          : undefined;
-
-        if (authorizedPayment) {
-          await adminClient.rpc('record_razorpay_payment_state', {
-            p_order_id: orderId,
-            p_razorpay_order_id: latestAttempt.razorpay_order_id,
-            p_target_payment_status: 'AUTHORIZED',
-            p_razorpay_payment_id: authorizedPayment.id,
-            p_verified_via: 'STATUS_API',
-            p_payment_method_detail: authorizedPayment.method ?? null,
-          });
-          reconciled = true;
-        } else if (failedPayment && latestAttempt.status === 'PENDING') {
-          await adminClient.rpc('record_razorpay_payment_state', {
-            p_order_id: orderId,
-            p_razorpay_order_id: latestAttempt.razorpay_order_id,
-            p_target_payment_status: 'FAILED',
-            p_razorpay_payment_id: failedPayment.id,
-            p_verified_via: 'STATUS_API',
-            p_failure_code: failedPayment.error_code ?? 'PAYMENT_FAILED',
-            p_failure_reason:
-              failedPayment.error_description ?? 'Payment failed at gateway.',
-            p_payment_method_detail: failedPayment.method ?? null,
-          });
-          reconciled = true;
-        }
-
-        if (reconciled) {
-          const { data: refreshedOrder } = await adminClient
-            .from('orders')
-            .select('*, order_items(*)')
-            .eq('id', orderId)
-            .maybeSingle();
-          const { data: refreshedAttempts } = await adminClient
-            .from('payment_attempts')
-            .select('*')
-            .eq('order_id', orderId)
-            .order('attempt_number', { ascending: false })
-            .limit(1);
-          if (refreshedOrder) updatedOrder = refreshedOrder;
-          if (refreshedAttempts?.[0]) latestAttempt = refreshedAttempts[0];
+          if (payload.order) {
+            updatedOrder = {
+              ...payload.order,
+              order_items: orderRow.order_items ?? [],
+            };
+          }
+          if (payload.payment_attempt) {
+            latestAttempt = payload.payment_attempt;
+          }
         }
       }
     }
@@ -208,6 +183,7 @@ Deno.serve(async (req: Request) => {
     {
       ok: true,
       gatewayConfigured: Boolean(gatewayConfig),
+      environment: gatewayConfig?.environment ?? 'sandbox',
       reconciled,
       order: updatedOrder,
       paymentAttempt: latestAttempt,

@@ -398,7 +398,7 @@ export function MenuManagerPanel({
                     ? 'outlet-flag-chip--enabled'
                     : 'outlet-flag-chip--disabled'
                 }`}>
-                Online (Razorpay):{' '}
+                Online (Cashfree):{' '}
                 {canteen.online_payments_enabled ? 'Enabled' : 'Disabled'}
               </span>
               <span

@@ -82,6 +82,8 @@ function BusinessPortalContent() {
         order.pickupToken.toLowerCase().includes(query) ||
         order.orderNumber.toLowerCase().includes(query) ||
         order.customerDisplayName.toLowerCase().includes(query) ||
+        (order.activeCfPaymentId?.toLowerCase().includes(query) ?? false) ||
+        (order.activeCfOrderId?.toLowerCase().includes(query) ?? false) ||
         (order.activeRazorpayPaymentId?.toLowerCase().includes(query) ?? false) ||
         (order.activeRazorpayOrderId?.toLowerCase().includes(query) ?? false) ||
         order.items.some((item) => item.itemName.toLowerCase().includes(query))
